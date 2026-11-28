@@ -16,7 +16,12 @@ import {
   User,
 } from './types';
 
-export async function getSessionUser(req?: NextRequest): Promise<User | null> {
+export interface SessionAuthContext {
+  user: User;
+  session: import('./types').UserSession;
+}
+
+export async function getSessionContext(req?: NextRequest): Promise<SessionAuthContext | null> {
   let token: string | undefined;
 
   if (req) {
@@ -40,6 +45,14 @@ export async function getSessionUser(req?: NextRequest): Promise<User | null> {
   const now = Date.now();
   if (!Number.isFinite(expiresMs) || expiresMs < now) return null;
 
+  // Real device-level revocation check: if session is bound to a trusted device, ensure that device is not revoked
+  if (session.device_id) {
+    const device = await db.getTrustedDeviceById(session.device_id);
+    if (!device || device.revoked_at) {
+      return null;
+    }
+  }
+
   const user = await db.getUserById(session.user_id);
   if (!user || user.is_banned) return null;
 
@@ -48,10 +61,15 @@ export async function getSessionUser(req?: NextRequest): Promise<User | null> {
   const fullTtlMs = USER_SESSION_TTL_SECONDS * 1000;
   if (remainingMs < fullTtlMs - 1000 * 60 * 60 * 12) {
     const newExpires = new Date(now + fullTtlMs).toISOString();
-    await db.extendUserSession(session.id, user.id, newExpires).catch(() => {});
+    await db.extendUserSession(session.id, user.id, newExpires, session.device_id).catch(() => {});
   }
 
-  return user;
+  return { user, session };
+}
+
+export async function getSessionUser(req?: NextRequest): Promise<User | null> {
+  const ctx = await getSessionContext(req);
+  return ctx?.user || null;
 }
 
 export async function requireOnboardedUser(): Promise<User> {

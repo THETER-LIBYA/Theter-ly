@@ -259,11 +259,73 @@ export interface OtpSession {
 export interface UserSession {
   id: string;
   user_id: string;
+  device_id?: string | null;
   token_hash: string;
   user_agent: string | null;
   ip_address: string | null;
   expires_at: string;
+  last_active_at?: string;
   revoked_at: string | null;
+  created_at: string;
+}
+
+export type TrustedDeviceType = 'mobile' | 'tablet' | 'desktop' | 'unknown';
+
+export interface TrustedDevice {
+  id: string;
+  user_id: string;
+  device_token_hash: string;
+  device_name: string;
+  device_type: TrustedDeviceType;
+  browser: string;
+  os: string;
+  user_agent: string | null;
+  ip_address: string | null;
+  is_trusted: boolean;
+  last_active_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface TrustedDeviceView {
+  id: string;
+  device_name: string;
+  device_type: TrustedDeviceType;
+  browser: string;
+  os: string;
+  ip_address: string | null;
+  is_trusted: boolean;
+  is_current: boolean;
+  has_active_session: boolean;
+  active_session_count: number;
+  last_active_at: string;
+  created_at: string;
+}
+
+export interface UserPasskey {
+  id: string;
+  user_id: string;
+  credential_id: string;
+  public_key: string;
+  counter: number;
+  device_type: 'singleDevice' | 'multiDevice';
+  backed_up: boolean;
+  transports: string[];
+  aaguid: string | null;
+  friendly_name: string;
+  rp_id: string;
+  last_used_at: string | null;
+  created_at: string;
+}
+
+export interface WebAuthnChallenge {
+  id: string;
+  challenge: string;
+  user_id: string | null;
+  purpose: 'register' | 'authenticate';
+  rp_id: string;
+  expires_at: string;
+  used_at: string | null;
   created_at: string;
 }
 

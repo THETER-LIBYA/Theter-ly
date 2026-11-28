@@ -1,8 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock, Phone, ShieldCheck } from 'lucide-react';
+import {
+  browserSupportsWebAuthn,
+  platformAuthenticatorIsAvailable,
+  startAuthentication,
+} from '@simplewebauthn/browser';
+import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Fingerprint,
+  KeyRound,
+  Lock,
+  Phone,
+  ShieldCheck,
+} from 'lucide-react';
 
 export function LoginClient({
   nextPath,
@@ -18,9 +32,29 @@ export function LoginClient({
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
+  const [biometricSupported, setBiometricSupported] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [previewCode, setPreviewCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        if (!browserSupportsWebAuthn()) return;
+        const available = await platformAuthenticatorIsAvailable();
+        if (mounted && available) {
+          setBiometricSupported(true);
+        }
+      } catch {
+        // Ignore capability check errors on unsupported contexts
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,6 +120,55 @@ export function LoginClient({
     }
   };
 
+  const handleBiometricLogin = async () => {
+    setError('');
+    setInfo('');
+    setBiometricLoading(true);
+    try {
+      const optRes = await fetch('/api/auth/passkey/login/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: phone.trim() || undefined }),
+      });
+      const optData = (await optRes.json()) as {
+        ok?: boolean;
+        options?: PublicKeyCredentialRequestOptionsJSON;
+        error?: string;
+      };
+      if (!optRes.ok || !optData.options) {
+        setError(optData.error || 'تعذر بدء تسجيل الدخول بالبصمة / Face ID');
+        return;
+      }
+
+      const assertion = await startAuthentication({ optionsJSON: optData.options });
+
+      const verifyRes = await fetch('/api/auth/passkey/login/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response: assertion }),
+      });
+      const verifyData = (await verifyRes.json()) as { ok?: boolean; error?: string };
+      if (!verifyRes.ok || !verifyData.ok) {
+        setError(verifyData.error || 'تعذر التحقق من البصمة، يمكنك الدخول برمز SMS');
+        return;
+      }
+
+      if (nextPath && nextPath !== '/') {
+        router.push(nextPath);
+      }
+      router.refresh();
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError') {
+        setError('تم إلغاء التحقق البيومتري أو لم يتم اختيار مفتاح مرور صالح');
+      } else {
+        setError('تعذر إتمام الدخول بالبصمة، يمكنك تسجيل الدخول برمز التحقق SMS');
+      }
+    } finally {
+      setBiometricLoading(false);
+    }
+  };
+
   return (
     <div className="max-w-md mx-auto my-2 space-y-4">
       <div className="tl-glass-card rounded-3xl p-6 space-y-5">
@@ -143,12 +226,28 @@ export function LoginClient({
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || biometricLoading}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0CD494] to-[#059669] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 hover:brightness-105 disabled:opacity-60 transition shadow-lg"
             >
               <span>{loading ? 'جاري الإرسال...' : 'دخول / تسجيل حساب'}</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
+
+            {biometricSupported && (
+              <button
+                type="button"
+                onClick={handleBiometricLogin}
+                disabled={loading || biometricLoading}
+                className="w-full py-3 rounded-xl bg-[#071124] border border-[#10F5A6]/35 text-[#10F5A6] font-bold text-xs flex items-center justify-center gap-2 hover:bg-emerald-500/10 disabled:opacity-60 transition"
+              >
+                <Fingerprint className="w-4 h-4" />
+                <span>
+                  {biometricLoading
+                    ? 'جاري التحقق البيومتري...'
+                    : 'تسجيل الدخول بالبصمة / Face ID'}
+                </span>
+              </button>
+            )}
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">

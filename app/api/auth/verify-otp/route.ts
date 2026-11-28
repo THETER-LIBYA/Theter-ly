@@ -2,17 +2,16 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import {
-  buildCookieOptions,
   checkRateLimit,
-  generateOpaqueToken,
   getClientIp,
   hashOtp,
-  hashToken,
   normalizeLibyanPhone,
-  SESSION_COOKIE_NAME,
-  USER_SESSION_TTL_SECONDS,
   verifyOrigin,
 } from '@/lib/security';
+import {
+  attachAuthCookies,
+  issueAuthenticatedDeviceSession,
+} from '@/lib/trusted-device-session';
 
 export async function POST(req: NextRequest) {
   if (!verifyOrigin(req)) {
@@ -99,25 +98,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rawToken = generateOpaqueToken();
-    const maxAgeSeconds = USER_SESSION_TTL_SECONDS; // 4 days persistent sliding session
-    await db.createUserSession({
-      user_id: user.id,
-      token_hash: hashToken(rawToken),
-      user_agent: req.headers.get('user-agent') || null,
-      ip_address: ip,
-      expires_at: new Date(Date.now() + maxAgeSeconds * 1000).toISOString(),
+    const issued = await issueAuthenticatedDeviceSession({
+      req,
+      user,
+      loginMethod: 'otp',
     });
-    user = (await db.updateUser(user.id, { last_active_at: new Date().toISOString() })) || user;
+    user = (await db.getUserById(user.id)) || user;
 
     const res = NextResponse.json({
       ok: true,
       user,
-      token: rawToken,
+      token: issued.rawSessionToken,
+      deviceId: issued.device.id,
+      isNewDevice: issued.isNewDevice,
       needsTerms: !user.terms_accepted_at,
       needsOnboarding: !user.onboarding_completed,
     });
-    res.cookies.set(SESSION_COOKIE_NAME, rawToken, buildCookieOptions(maxAgeSeconds));
+    attachAuthCookies(res, issued);
     return res;
   } catch (err) {
     return NextResponse.json(

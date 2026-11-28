@@ -1,0 +1,529 @@
+{
+  "users": [],
+  "otp_sessions": [],
+  "user_sessions": [],
+  "admin_roles": [
+    {
+      "id": "53e32d79-ba3d-408e-9d4a-f6c552c43900",
+      "slug": "admin",
+      "name_ar": "مدير النظام (Admin)",
+      "description_ar": "إدارة تشغيلية كاملة لكافة أقسام المنصة باستثناء إدارة الأدوار العليا",
+      "permissions_json": [
+        "overview",
+        "orders",
+        "rates",
+        "payments",
+        "users",
+        "support",
+        "notifications",
+        "content",
+        "seo",
+        "audit"
+      ],
+      "is_system": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    },
+    {
+      "id": "da445349-779d-4411-9caa-f07bc70df9e6",
+      "slug": "finance",
+      "name_ar": "مدير المدفوعات والمالية (Finance)",
+      "description_ar": "مراجعة الطلبات، اعتماد الإيصالات، إدارة الحسابات المصرفية والمحافظ، وضبط التسعير",
+      "permissions_json": [
+        "overview",
+        "orders",
+        "rates",
+        "payments",
+        "audit"
+      ],
+      "is_system": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    },
+    {
+      "id": "41cf6ba6-8b94-40dd-bb42-4ed59db7a7b7",
+      "slug": "support",
+      "name_ar": "مدير الدعم الفني (Support)",
+      "description_ar": "متابعة تذاكر الدعم الفني ومراجعة توثيق هوية العملاء واستعراض الطلبات",
+      "permissions_json": [
+        "overview",
+        "orders",
+        "users",
+        "support"
+      ],
+      "is_system": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    },
+    {
+      "id": "077336da-8e97-473d-8805-3a349ed32b95",
+      "slug": "moderator",
+      "name_ar": "مراقب العمليات (Moderator)",
+      "description_ar": "متابعة الطلبات وتوثيق الحسابات والرقابة على السجل الأمني والدعم",
+      "permissions_json": [
+        "overview",
+        "orders",
+        "users",
+        "support",
+        "audit"
+      ],
+      "is_system": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    },
+    {
+      "id": "12afda5d-84ec-4eda-943c-27163665c852",
+      "slug": "editor",
+      "name_ar": "محرر المحتوى والإعلانات (Editor)",
+      "description_ar": "إدارة الهوية البصرية، الإشعارات، الصفحات العامة، وإعدادات محركات البحث SEO",
+      "permissions_json": [
+        "overview",
+        "notifications",
+        "content",
+        "seo"
+      ],
+      "is_system": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    }
+  ],
+  "admin_staff": [],
+  "admin_sessions": [],
+  "exchange_rates": {
+    "id": "default",
+    "source": "prices_ly",
+    "base_usd_lyd": 11.4,
+    "buy_margin": 0.25,
+    "sell_margin": -0.25,
+    "buy_rate": 11.65,
+    "sell_rate": 11.15,
+    "auto_update_enabled": true,
+    "buy_enabled": true,
+    "sell_enabled": true,
+    "min_order_usdt": 10,
+    "max_order_usdt": 25000,
+    "last_fetched_at": "1970-01-01T00:00:00.000Z",
+    "updated_by": null,
+    "updated_at": "2026-11-28T16:47:42.298Z"
+  },
+  "payment_accounts": [
+    {
+      "id": "7175e8d6-07cb-4dbe-9e57-5a20f69be5c6",
+      "method": "lypay",
+      "bank_name": "خدمة LYPay - مصرف الجمهورية / التجاري",
+      "account_holder": "شركة ZarnixPay للخدمات المالية",
+      "account_number": "001102003004005",
+      "iban": "LY89002001102003004005001",
+      "phone_or_id": "218910000100",
+      "instructions": "يرجى كتابة رقم الطلب في خانة الملاحظات وعدم إرسال مبالغ من حسابات غير مطابقة لاسم المحوّل.",
+      "is_active": true,
+      "display_order": 1,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    },
+    {
+      "id": "46c29684-abf2-4e9a-8529-45ce8668117b",
+      "method": "onepay",
+      "bank_name": "خدمة OnePay - مصرف التجارة والتنمية / الأمان",
+      "account_holder": "شركة ZarnixPay للخدمات المالية",
+      "account_number": "22004400660088",
+      "iban": "LY44010022004400660088002",
+      "phone_or_id": "218920000200",
+      "instructions": "أرفق لقطة شاشة واضحة لإيصال OnePay تحتوي على الرقم المرجعي وتاريخ العملية.",
+      "is_active": true,
+      "display_order": 2,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    }
+  ],
+  "platform_wallets": [
+    {
+      "id": "07c3418a-25e8-4ff0-a311-58b89d352a2a",
+      "label": "محفظة الاستقبال الرئيسية (TRON TRC20)",
+      "network": "TRC20",
+      "address": "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE",
+      "qr_code_url": null,
+      "is_active": true,
+      "created_at": "2026-11-28T16:47:42.298Z",
+      "updated_at": "2026-11-28T16:47:42.298Z"
+    }
+  ],
+  "orders": [],
+  "order_status_history": [],
+  "financial_ledger": [],
+  "notifications": [],
+  "notification_templates": [
+    {
+      "id": "a7ede5e2-c4c9-42c8-9792-ee1b616868f6",
+      "key": "order_created",
+      "name_ar": "إنشاء طلب جديد",
+      "title_template": "تم استلام طلبك #{order_number}",
+      "body_template": "تم تسجيل طلب {order_type} بقيمة {usdt_amount} USDT وهو الآن بانتظار المراجعة.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "5e71526d-e8eb-4d4a-a628-8c05cca0ab6c",
+      "key": "order_under_review",
+      "name_ar": "بدء مراجعة الطلب",
+      "title_template": "طلبك #{order_number} قيد المراجعة",
+      "body_template": "بدأ المشرف المالي بمراجعة بيانات التحويل لطلبك #{order_number}.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "ad1e70ae-a4b5-4b36-98a6-86532b64ecec",
+      "key": "order_needs_edit",
+      "name_ar": "طلب تعديل بيانات",
+      "title_template": "مطلوب تعديل بيانات الطلب #{order_number}",
+      "body_template": "يرجى مراجعة ملاحظات المشرف وتحديث بيانات الطلب #{order_number}: {note}",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "1ab23741-bf9d-4cdf-b663-91e1514d98c1",
+      "key": "order_approved",
+      "name_ar": "اعتماد الطلب",
+      "title_template": "تم اعتماد الطلب #{order_number}",
+      "body_template": "تمت مطابقة التحويل بنجاح وجارٍ تنفيذ التحويل الصادر لطلبك #{order_number}.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "6943da2c-f84c-4bf1-b3db-35962c60a975",
+      "key": "order_completed",
+      "name_ar": "اكتمال الطلب",
+      "title_template": "اكتمل طلبك #{order_number} بنجاح",
+      "body_template": "تم تنفيذ طلب {order_type} بمبلغ {usdt_amount} USDT بنجاح. يمكنك الاطلاع على الإثبات.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "1c3972f3-2f22-48f2-a663-aeda938fc48b",
+      "key": "order_rejected",
+      "name_ar": "رفض الطلب",
+      "title_template": "تم رفض الطلب #{order_number}",
+      "body_template": "تعذر اعتماد الطلب #{order_number}. السبب: {note}",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "c9db7e41-3bde-4e0d-a4a5-ab0087c2af1b",
+      "key": "rate_updated",
+      "name_ar": "تنبيه تحديث الأسعار",
+      "title_template": "تحديث أسعار USDT في ZarnixPay",
+      "body_template": "سعر الشراء الحالي {buy_rate} د.ل وسعر البيع {sell_rate} د.ل.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "4d3442af-2b18-416a-b80a-39db8ba72906",
+      "key": "admin_new_order",
+      "name_ar": "تنبيه إداري لطلب جديد",
+      "title_template": "طلب {order_type} جديد #{order_number}",
+      "body_template": "وصل طلب جديد بقيمة {usdt_amount} USDT ({lyd_amount} د.ل) بانتظار المراجعة.",
+      "is_enabled": true,
+      "channel_push": true,
+      "channel_in_app": true,
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    }
+  ],
+  "user_notification_preferences": [],
+  "push_subscriptions": [],
+  "site_content": {
+    "id": "default",
+    "logo_url": "/images/brand-icon.png",
+    "app_name_ar": "ZarnixPay",
+    "app_name_en": "ZarnixPay",
+    "tagline_ar": "آمن .. سريع .. بكل ثقة",
+    "icon_192_url": "/pwa-192x192.png",
+    "icon_512_url": "/pwa-512x512.png",
+    "icon_maskable_url": "/pwa-maskable-512x512.png",
+    "apple_touch_icon_url": "/apple-touch-icon.png",
+    "promo_banner_title": "ZarnixPay ..",
+    "promo_banner_subtitle": "اختيارك الأفضل",
+    "promo_banner_image_url": "/images/promo-banner.jpg",
+    "primary_color": "#10F5A6",
+    "accent_color": "#0D8BFF",
+    "support_phone": "+218 91 000 0000",
+    "support_whatsapp": "https://wa.me/218910000000",
+    "support_email": "support@zarnixpay.ly",
+    "telegram_url": "https://t.me/zarnixpay",
+    "facebook_url": "https://facebook.com/zarnixpay",
+    "maintenance_mode": false,
+    "maintenance_message": "المنصة تحت الصيانة المجدولة حالياً، سنعود قريباً.",
+    "public_pages_json": {
+      "about": {
+        "slug": "about",
+        "title_ar": "من نحن",
+        "subtitle_ar": "ZarnixPay — بوابة التداول المباشر لـ USDT في ليبيا",
+        "body_ar": "ZarnixPay منصة مالية متخصصة في تسهيل عمليات شراء وبيع USDT بالدينار الليبي بشكل مباشر وآمن، دون الحاجة لمحفظة داخلية، مع مراجعة يدوية دقيقة لكل معاملة وشفافية كاملة في التسعير المحدث لحظياً ووسائل الدفع المحلية المعتمدة.",
+        "is_visible": true
+      },
+      "how-it-works": {
+        "slug": "how-it-works",
+        "title_ar": "آلية الشراء والبيع",
+        "subtitle_ar": "خطوات واضحة لتنفيذ طلبك مباشرة وبأمان",
+        "body_ar": "عند شراء USDT: أدخل المبلغ المطلوب، اختر وسيلة الدفع (LYPay أو OnePay)، حوّل القيمة للحساب المعروض وارفع إيصال الدفع مع عنوان محفظة TRON الخاصة بك. عند بيع USDT: أرسل الكمية إلى عنوان TRON الخاص بالمنصة، أدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.",
+        "is_visible": true
+      },
+      "faq": {
+        "slug": "faq",
+        "title_ar": "الأسئلة الشائعة",
+        "subtitle_ar": "إجابات وافية حول الشراء والبيع والتحقق وتوثيق الحساب",
+        "body_ar": "تتم جميع العمليات مباشرة بين محفظتك وحسابك المصرفي دون الاحتفاظ بأرصدة داخلية. وقت المراجعة المعتاد يتراوح بين 5 إلى 30 دقيقة خلال ساعات العمل. جميع المعاملات تخضع للتحقق اليدوي من فريق الامتثال والإشراف المالي لضمان حماية الطرفين.",
+        "is_visible": true
+      },
+      "contact": {
+        "slug": "contact",
+        "title_ar": "اتصل بنا والدعم",
+        "subtitle_ar": "فريق الدعم الفني والمراجعة في خدمتك على مدار الساعة",
+        "body_ar": "يمكنك التواصل معنا لمتابعة الطلبات أو الاستفسار عن وسائل الدفع وتوثيق الحساب عبر قنوات الدعم الرسمية أو إرسال تذكرة دعم مباشرة من هذه الصفحة.",
+        "is_visible": true
+      },
+      "terms": {
+        "slug": "terms",
+        "title_ar": "الشروط والأحكام",
+        "subtitle_ar": "الضوابط القانونية والتشغيلية وسياسة مكافحة غسل الأموال",
+        "body_ar": "باستخدامك لمنصة ZarnixPay فإنك تقر بموافقتك الكاملة على ضوابط الامتثال ومكافحة غسل الأموال، وتتحمل المسؤولية القانونية الكاملة عن مصدر الأموال والغرض من استخدامها مع إخلاء مسؤولية المنصة التام عن أي تصرف غير مشروع، كما تخضع كافة التحويلات للرقابة والتدقيق.",
+        "is_visible": true
+      },
+      "privacy": {
+        "slug": "privacy",
+        "title_ar": "سياسة الخصوصية",
+        "subtitle_ar": "كيف نحمي بياناتك الشخصية ومستندات الهوية والإيصالات",
+        "body_ar": "نلتزم بحماية خصوصية مستخدمينا وتشفير الجلسات وحفظ وثائق التحقق والإيصالات المصرفية في مخازن معزولة لا يصل إليها إلا فريق المراجعة المختص. لا نبيع أو نشارك بياناتك مع أي أطراف تسويقية، وتُستخدم البيانات حصراً للتحقق من الهوية والامتثال وتنفيذ الطلبات.",
+        "is_visible": true
+      },
+      "risk-disclosure": {
+        "slug": "risk-disclosure",
+        "title_ar": "الإفصاحات والمخاطر",
+        "subtitle_ar": "إرشادات السلامة المالية وتنبيهات الشبكة والامتثال",
+        "body_ar": "التعامل في الأصول الرقمية يتطلب الحذر التام عند نسخ عناوين المحافظ واختيار الشبكة الصحيحة (TRON TRC20). التحويلات على البلوكشين غير قابلة للاسترجاع أو الإلغاء، والمنصة لا تقدم استشارات استثمارية بل توفر خدمة تنفيذ مباشر تخضع للمراجعة اليدوية.",
+        "is_visible": true
+      },
+      "security": {
+        "slug": "security",
+        "title_ar": "الأمان والموثوقية",
+        "subtitle_ar": "معايير الحماية والتدقيق الصارم في ZarnixPay",
+        "body_ar": "نطبق تحققاً مزدوجاً لرقم الهاتف عبر رمز التحقق الهاتفي، وتوثيق الهوية بالوثائق الرسمية، ومنع تكرار أرقام الحوالات ومعرّفات البلوكشين (TX Hash)، مع سجل تدقيق غير قابل للتعديل ومراجعة بشرية مزدوجة قبل اعتماد أي تحويل صادر.",
+        "is_visible": true
+      },
+      "rewards": {
+        "slug": "rewards",
+        "title_ar": "المكافآت والعروض",
+        "subtitle_ar": "مزايا الحسابات الموثقة وبرامج الولاء",
+        "body_ar": "يحصل العملاء ذوو الحسابات الموثقة والنشاط المنتظم على أولوية قصوى في سرعة المراجعة وهوامش سعرية تفضيلية وحدود تداول أعلى يتم الإعلان عنها عبر مركز الإشعارات الفورية.",
+        "is_visible": true
+      }
+    },
+    "updated_at": "2026-11-28T16:47:42.298Z"
+  },
+  "seo_settings": [
+    {
+      "id": "de82b21d-bebd-42cd-a6c1-f7d5f5ff8077",
+      "page_slug": "home",
+      "title": "ZarnixPay — شراء وبيع USDT بالدينار الليبي",
+      "description": "منصة ZarnixPay لشراء وبيع USDT مباشرة عبر LYPay وOnePay وشبكة TRON بأسعار محدثة وأمان وموثوقية عالية.",
+      "keywords": "ZarnixPay, zarnixpay.ly, شراء USDT ليبيا, بيع USDT ليبيا, LYPay, OnePay, سعر الدولار ليبيا",
+      "canonical_url": "/",
+      "og_title": "ZarnixPay — شراء وبيع USDT بالدينار الليبي",
+      "og_description": "منصة ZarnixPay لشراء وبيع USDT مباشرة عبر LYPay وOnePay وشبكة TRON بأسعار محدثة وأمان وموثوقية عالية.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebSite",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "5ed27db3-5bd9-4a0e-8521-36063d948519",
+      "page_slug": "about",
+      "title": "من نحن — ZarnixPay",
+      "description": "تعرف على منصة ZarnixPay وآلية العمل المباشر لشراء وبيع USDT في ليبيا بأمان وشفافية.",
+      "keywords": "من نحن, ZarnixPay, تداول USDT ليبيا",
+      "canonical_url": "/about",
+      "og_title": "من نحن — ZarnixPay",
+      "og_description": "تعرف على منصة ZarnixPay وآلية العمل المباشر لشراء وبيع USDT في ليبيا بأمان وشفافية.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "Organization",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "6f932a00-35a3-4f47-8b75-89a485e0b61c",
+      "page_slug": "how-it-works",
+      "title": "آلية الشراء والبيع — ZarnixPay",
+      "description": "دليل عملي لخطوات شراء وبيع USDT عبر LYPay وOnePay وشبكة TRON TRC20 مع المراجعة اليدوية.",
+      "keywords": "كيف تشتري USDT في ليبيا, بيع USDT دينار ليبي, شبكة TRON TRC20",
+      "canonical_url": "/how-it-works",
+      "og_title": "آلية الشراء والبيع — ZarnixPay",
+      "og_description": "دليل عملي لخطوات شراء وبيع USDT عبر LYPay وOnePay وشبكة TRON TRC20 مع المراجعة اليدوية.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "1b75e38b-5c08-4cf1-b84f-e609d760efd1",
+      "page_slug": "faq",
+      "title": "الأسئلة الشائعة — ZarnixPay",
+      "description": "أكثر الأسئلة شيوعاً حول أسعار الصرف، أوقات المراجعة، وسائل الدفع LYPay وOnePay، وتوثيق الحساب.",
+      "keywords": "أسئلة شائعة ZarnixPay, دعم ZarnixPay",
+      "canonical_url": "/faq",
+      "og_title": "الأسئلة الشائعة — ZarnixPay",
+      "og_description": "أكثر الأسئلة شيوعاً حول أسعار الصرف، أوقات المراجعة، وسائل الدفع LYPay وOnePay، وتوثيق الحساب.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "FAQPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "71771e76-e9d8-4df8-8a6d-12ed998132ef",
+      "page_slug": "contact",
+      "title": "اتصل بنا والدعم الفني — ZarnixPay",
+      "description": "تواصل مع فريق الدعم الفني في ZarnixPay لمتابعة طلبات الشراء والبيع.",
+      "keywords": "اتصل بنا ZarnixPay, الدعم الفني USDT ليبيا",
+      "canonical_url": "/contact",
+      "og_title": "اتصل بنا والدعم الفني — ZarnixPay",
+      "og_description": "تواصل مع فريق الدعم الفني في ZarnixPay لمتابعة طلبات الشراء والبيع.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "03952350-7eb6-4231-acc9-6ffec7d5891f",
+      "page_slug": "terms",
+      "title": "الشروط والأحكام — ZarnixPay",
+      "description": "الشروط والأحكام المنظمة لاستخدام منصة ZarnixPay وسياسة مكافحة غسل الأموال.",
+      "keywords": "الشروط والأحكام ZarnixPay",
+      "canonical_url": "/terms",
+      "og_title": "الشروط والأحكام — ZarnixPay",
+      "og_description": "الشروط والأحكام المنظمة لاستخدام منصة ZarnixPay وسياسة مكافحة غسل الأموال.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "5b2aa36f-8066-417f-99bd-e2302feedea5",
+      "page_slug": "privacy",
+      "title": "سياسة الخصوصية — ZarnixPay",
+      "description": "سياسة الخصوصية وحماية البيانات الشخصية والمصرفية ومستندات التوثيق في ZarnixPay.",
+      "keywords": "سياسة الخصوصية ZarnixPay",
+      "canonical_url": "/privacy",
+      "og_title": "سياسة الخصوصية — ZarnixPay",
+      "og_description": "سياسة الخصوصية وحماية البيانات الشخصية والمصرفية ومستندات التوثيق في ZarnixPay.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "00cf9b4f-a8e2-432e-a855-1ded5b840903",
+      "page_slug": "risk-disclosure",
+      "title": "الإفصاحات والمخاطر — ZarnixPay",
+      "description": "تنبيهات المخاطر المالية وإرشادات التحويل عبر شبكة TRON TRC20 في ZarnixPay.",
+      "keywords": "الإفصاحات والمخاطر, أمان التحويل TRC20",
+      "canonical_url": "/risk-disclosure",
+      "og_title": "الإفصاحات والمخاطر — ZarnixPay",
+      "og_description": "تنبيهات المخاطر المالية وإرشادات التحويل عبر شبكة TRON TRC20 في ZarnixPay.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "0eedf9bf-d551-499c-bed3-44203c7469b3",
+      "page_slug": "security",
+      "title": "الأمان والموثوقية — ZarnixPay",
+      "description": "إجراءات الأمان والتحقق اليدوي وتوثيق الهوية وحماية المعاملات في منصة ZarnixPay.",
+      "keywords": "أمان ZarnixPay, موثوقية تداول USDT",
+      "canonical_url": "/security",
+      "og_title": "الأمان والموثوقية — ZarnixPay",
+      "og_description": "إجراءات الأمان والتحقق اليدوي وتوثيق الهوية وحماية المعاملات في منصة ZarnixPay.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    },
+    {
+      "id": "f30a2d59-6156-4436-9c11-8e88cd186c26",
+      "page_slug": "rewards",
+      "title": "المكافآت والعروض — ZarnixPay",
+      "description": "تعرف على العروض والمزايا الحصرية لعملاء منصة ZarnixPay الموثقين.",
+      "keywords": "عروض ZarnixPay, مكافآت USDT",
+      "canonical_url": "/rewards",
+      "og_title": "المكافآت والعروض — ZarnixPay",
+      "og_description": "تعرف على العروض والمزايا الحصرية لعملاء منصة ZarnixPay الموثقين.",
+      "og_image_url": "/og-image.png",
+      "noindex": false,
+      "schema_type": "WebPage",
+      "schema_json": null,
+      "ga4_measurement_id": "",
+      "gsc_verification_code": "",
+      "updated_at": "2026-11-28T16:47:42.299Z"
+    }
+  ],
+  "admin_audit_logs": [],
+  "support_messages": [],
+  "admin_credential_hash": null,
+  "vapid_keys": {
+    "publicKey": "BEykzOx93VBSwMBEYNbsu_RnZLx1AwxrQmZKgKdbg9exr0_wSVtDZ-U6ldtipYkjX6izut3C3RpED713Mdwp4Ss",
+    "privateKey": "kp5NqQiLA8QXsWk750jgbnQTdLKi6vTWrJhslvR1tTo"
+  },
+  "trusted_devices": [],
+  "webauthn_challenges": [
+    {
+      "id": "0e8f95f2-fb52-4def-9a72-522130d9a89b",
+      "challenge": "FMvNrrYHZ9duqeRZ5dfBoBSVDPYKfg4u2Utm7dhsDSc",
+      "user_id": null,
+      "purpose": "authenticate",
+      "rp_id": "127.0.0.1",
+      "expires_at": "2026-11-28T17:04:52.234Z",
+      "used_at": "2026-11-28T16:59:52.282Z",
+      "created_at": "2026-11-28T16:59:52.234Z"
+    }
+  ],
+  "user_passkeys": []
+}

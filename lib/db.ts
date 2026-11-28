@@ -29,10 +29,14 @@ import {
   STAFF_ROLE_LABELS,
   StaffRole,
   SupportMessage,
+  TrustedDevice,
+  TrustedDeviceType,
   User,
   UserNotificationPreferences,
+  UserPasskey,
   UserRole,
   UserSession,
+  WebAuthnChallenge,
 } from './types';
 
 export const SUPER_ADMIN_ACTOR_ID = '00000000-0000-4000-8000-000000000001';
@@ -81,6 +85,9 @@ interface LocalStore {
   seo_settings: SeoSetting[];
   admin_audit_logs: AdminAuditLog[];
   support_messages?: SupportMessage[];
+  trusted_devices?: TrustedDevice[];
+  user_passkeys?: UserPasskey[];
+  webauthn_challenges?: WebAuthnChallenge[];
   admin_credential_hash: string | null;
   vapid_keys: { publicKey: string; privateKey: string } | null;
 }
@@ -487,6 +494,9 @@ function createInitialStore(): LocalStore {
     seo_settings: buildDefaultSeo(),
     admin_audit_logs: [],
     support_messages: [],
+    trusted_devices: [],
+    user_passkeys: [],
+    webauthn_challenges: [],
     admin_credential_hash: null,
     vapid_keys: null,
   };
@@ -821,13 +831,22 @@ export const db = {
     }
   },
 
-  // --- User Sessions ---
-  async createUserSession(session: Omit<UserSession, 'id' | 'created_at' | 'revoked_at'>): Promise<UserSession> {
+  // --- User Sessions & Device Binding ---
+  async createUserSession(
+    session: Omit<UserSession, 'id' | 'created_at' | 'revoked_at' | 'last_active_at'>
+  ): Promise<UserSession> {
+    const now = new Date().toISOString();
     const record: UserSession = {
       id: crypto.randomUUID(),
-      ...session,
+      user_id: session.user_id,
+      device_id: session.device_id || null,
+      token_hash: session.token_hash,
+      user_agent: session.user_agent,
+      ip_address: session.ip_address,
+      expires_at: session.expires_at,
+      last_active_at: now,
       revoked_at: null,
-      created_at: new Date().toISOString(),
+      created_at: now,
     };
     if (isSupabaseConfigured()) {
       const { data, error } = await getSupabaseAdmin()!.from('user_sessions').insert(record).select().single();
@@ -855,18 +874,79 @@ export const db = {
     );
   },
 
-  async extendUserSession(sessionId: string, userId: string, newExpiresAt: string): Promise<void> {
+  async attachDeviceToSession(sessionId: string, deviceId: string): Promise<void> {
     const now = new Date().toISOString();
     if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('user_sessions').update({ expires_at: newExpiresAt }).eq('id', sessionId);
+      await getSupabaseAdmin()!
+        .from('user_sessions')
+        .update({ device_id: deviceId, last_active_at: now })
+        .eq('id', sessionId);
+      return;
+    }
+    const store = readLocalStore();
+    const idx = store.user_sessions.findIndex((s) => s.id === sessionId);
+    if (idx !== -1) {
+      store.user_sessions[idx].device_id = deviceId;
+      store.user_sessions[idx].last_active_at = now;
+      writeLocalStore(store);
+    }
+  },
+
+  async listActiveUserSessions(userId: string): Promise<UserSession[]> {
+    const nowIso = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('user_sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .is('revoked_at', null)
+        .gt('expires_at', nowIso)
+        .order('created_at', { ascending: false });
+      return (data || []) as UserSession[];
+    }
+    const nowMs = Date.now();
+    return readLocalStore().user_sessions.filter(
+      (s) =>
+        s.user_id === userId &&
+        !s.revoked_at &&
+        new Date(s.expires_at).getTime() > nowMs
+    );
+  },
+
+  async extendUserSession(
+    sessionId: string,
+    userId: string,
+    newExpiresAt: string,
+    deviceId?: string | null
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      await getSupabaseAdmin()!
+        .from('user_sessions')
+        .update({ expires_at: newExpiresAt, last_active_at: now })
+        .eq('id', sessionId);
       await getSupabaseAdmin()!.from('users').update({ last_active_at: now }).eq('id', userId);
+      if (deviceId) {
+        await getSupabaseAdmin()!
+          .from('trusted_devices')
+          .update({ last_active_at: now })
+          .eq('id', deviceId)
+          .is('revoked_at', null);
+      }
       return;
     }
     const store = readLocalStore();
     const sIdx = store.user_sessions.findIndex((s) => s.id === sessionId);
-    if (sIdx !== -1) store.user_sessions[sIdx].expires_at = newExpiresAt;
+    if (sIdx !== -1) {
+      store.user_sessions[sIdx].expires_at = newExpiresAt;
+      store.user_sessions[sIdx].last_active_at = now;
+    }
     const uIdx = store.users.findIndex((u) => u.id === userId);
     if (uIdx !== -1) store.users[uIdx].last_active_at = now;
+    if (deviceId && store.trusted_devices) {
+      const dIdx = store.trusted_devices.findIndex((d) => d.id === deviceId && !d.revoked_at);
+      if (dIdx !== -1) store.trusted_devices[dIdx].last_active_at = now;
+    }
     writeLocalStore(store);
   },
 
@@ -899,6 +979,411 @@ export const db = {
       s.user_id === userId && !s.revoked_at ? { ...s, revoked_at: now } : s
     );
     writeLocalStore(store);
+  },
+
+  // --- Trusted Devices ---
+  async countActiveTrustedDevices(userId: string): Promise<number> {
+    if (isSupabaseConfigured()) {
+      const { count } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .is('revoked_at', null);
+      return count || 0;
+    }
+    return (readLocalStore().trusted_devices || []).filter(
+      (d) => d.user_id === userId && !d.revoked_at
+    ).length;
+  },
+
+  async getTrustedDeviceById(deviceId: string): Promise<TrustedDevice | null> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .select('*')
+        .eq('id', deviceId)
+        .maybeSingle();
+      return data as TrustedDevice | null;
+    }
+    return (readLocalStore().trusted_devices || []).find((d) => d.id === deviceId) || null;
+  },
+
+  async findTrustedDeviceByTokenHash(
+    userId: string,
+    deviceTokenHash: string
+  ): Promise<TrustedDevice | null> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('device_token_hash', deviceTokenHash)
+        .is('revoked_at', null)
+        .maybeSingle();
+      return data as TrustedDevice | null;
+    }
+    return (
+      (readLocalStore().trusted_devices || []).find(
+        (d) =>
+          d.user_id === userId &&
+          d.device_token_hash === deviceTokenHash &&
+          !d.revoked_at
+      ) || null
+    );
+  },
+
+  async listUserTrustedDevices(userId: string): Promise<TrustedDevice[]> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .select('*')
+        .eq('user_id', userId)
+        .is('revoked_at', null)
+        .order('last_active_at', { ascending: false });
+      return (data || []) as TrustedDevice[];
+    }
+    return [...(readLocalStore().trusted_devices || [])]
+      .filter((d) => d.user_id === userId && !d.revoked_at)
+      .sort((a, b) => b.last_active_at.localeCompare(a.last_active_at));
+  },
+
+  async createTrustedDevice(input: {
+    user_id: string;
+    device_token_hash: string;
+    device_name: string;
+    device_type: TrustedDeviceType;
+    browser: string;
+    os: string;
+    user_agent: string | null;
+    ip_address: string | null;
+  }): Promise<TrustedDevice> {
+    const now = new Date().toISOString();
+    const record: TrustedDevice = {
+      id: crypto.randomUUID(),
+      user_id: input.user_id,
+      device_token_hash: input.device_token_hash,
+      device_name: input.device_name,
+      device_type: input.device_type,
+      browser: input.browser,
+      os: input.os,
+      user_agent: input.user_agent,
+      ip_address: input.ip_address,
+      is_trusted: true,
+      last_active_at: now,
+      revoked_at: null,
+      created_at: now,
+    };
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data as TrustedDevice;
+    }
+    const store = readLocalStore();
+    if (!store.trusted_devices) store.trusted_devices = [];
+    store.trusted_devices.push(record);
+    writeLocalStore(store);
+    return record;
+  },
+
+  async touchTrustedDevice(
+    deviceId: string,
+    patch: Partial<
+      Pick<TrustedDevice, 'device_name' | 'device_type' | 'browser' | 'os' | 'user_agent' | 'ip_address' | 'is_trusted'>
+    >
+  ): Promise<TrustedDevice | null> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('trusted_devices')
+        .update({ ...patch, last_active_at: now })
+        .eq('id', deviceId)
+        .is('revoked_at', null)
+        .select()
+        .maybeSingle();
+      return data as TrustedDevice | null;
+    }
+    const store = readLocalStore();
+    if (!store.trusted_devices) return null;
+    const idx = store.trusted_devices.findIndex((d) => d.id === deviceId && !d.revoked_at);
+    if (idx === -1) return null;
+    store.trusted_devices[idx] = {
+      ...store.trusted_devices[idx],
+      ...patch,
+      last_active_at: now,
+    };
+    writeLocalStore(store);
+    return store.trusted_devices[idx];
+  },
+
+  async revokeDeviceSessionsOnly(userId: string, deviceId: string): Promise<number> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('user_sessions')
+        .update({ revoked_at: now })
+        .eq('user_id', userId)
+        .eq('device_id', deviceId)
+        .is('revoked_at', null)
+        .select('id');
+      return (data || []).length;
+    }
+    const store = readLocalStore();
+    let count = 0;
+    store.user_sessions = store.user_sessions.map((s) => {
+      if (s.user_id === userId && s.device_id === deviceId && !s.revoked_at) {
+        count += 1;
+        return { ...s, revoked_at: now };
+      }
+      return s;
+    });
+    writeLocalStore(store);
+    return count;
+  },
+
+  async revokeAndRemoveTrustedDevice(userId: string, deviceId: string): Promise<{
+    deviceFound: boolean;
+    revokedSessionsCount: number;
+  }> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data: revokedSessions } = await sb
+        .from('user_sessions')
+        .update({ revoked_at: now })
+        .eq('user_id', userId)
+        .eq('device_id', deviceId)
+        .is('revoked_at', null)
+        .select('id');
+
+      const { data: revokedDevices } = await sb
+        .from('trusted_devices')
+        .update({ revoked_at: now, is_trusted: false })
+        .eq('id', deviceId)
+        .eq('user_id', userId)
+        .is('revoked_at', null)
+        .select('id');
+
+      return {
+        deviceFound: Boolean(revokedDevices && revokedDevices.length > 0),
+        revokedSessionsCount: (revokedSessions || []).length,
+      };
+    }
+
+    const store = readLocalStore();
+    let revokedSessionsCount = 0;
+    store.user_sessions = store.user_sessions.map((s) => {
+      if (s.user_id === userId && s.device_id === deviceId && !s.revoked_at) {
+        revokedSessionsCount += 1;
+        return { ...s, revoked_at: now };
+      }
+      return s;
+    });
+
+    let deviceFound = false;
+    store.trusted_devices = (store.trusted_devices || []).map((d) => {
+      if (d.id === deviceId && d.user_id === userId && !d.revoked_at) {
+        deviceFound = true;
+        return { ...d, revoked_at: now, is_trusted: false };
+      }
+      return d;
+    });
+    writeLocalStore(store);
+    return { deviceFound, revokedSessionsCount };
+  },
+
+  // --- WebAuthn Passkeys & Challenges ---
+  async createWebAuthnChallenge(input: {
+    challenge: string;
+    user_id: string | null;
+    purpose: 'register' | 'authenticate';
+    rp_id: string;
+    expires_at: string;
+  }): Promise<WebAuthnChallenge> {
+    const record: WebAuthnChallenge = {
+      id: crypto.randomUUID(),
+      challenge: input.challenge,
+      user_id: input.user_id,
+      purpose: input.purpose,
+      rp_id: input.rp_id,
+      expires_at: input.expires_at,
+      used_at: null,
+      created_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('webauthn_challenges')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data as WebAuthnChallenge;
+    }
+    const store = readLocalStore();
+    if (!store.webauthn_challenges) store.webauthn_challenges = [];
+    store.webauthn_challenges.push(record);
+    if (store.webauthn_challenges.length > 500) {
+      store.webauthn_challenges = store.webauthn_challenges.slice(-200);
+    }
+    writeLocalStore(store);
+    return record;
+  },
+
+  async consumeWebAuthnChallenge(
+    challenge: string,
+    purpose: 'register' | 'authenticate',
+    expectedUserId?: string | null
+  ): Promise<WebAuthnChallenge | null> {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    if (isSupabaseConfigured()) {
+      let query = getSupabaseAdmin()!
+        .from('webauthn_challenges')
+        .update({ used_at: nowIso })
+        .eq('challenge', challenge)
+        .eq('purpose', purpose)
+        .is('used_at', null)
+        .gt('expires_at', nowIso);
+
+      if (expectedUserId) {
+        query = query.eq('user_id', expectedUserId);
+      }
+
+      const { data } = await query.select().maybeSingle();
+      return data as WebAuthnChallenge | null;
+    }
+    const store = readLocalStore();
+    if (!store.webauthn_challenges) return null;
+    const idx = store.webauthn_challenges.findIndex(
+      (c) =>
+        c.challenge === challenge &&
+        c.purpose === purpose &&
+        !c.used_at &&
+        new Date(c.expires_at).getTime() > now.getTime() &&
+        (!expectedUserId || c.user_id === expectedUserId)
+    );
+    if (idx === -1) return null;
+    store.webauthn_challenges[idx] = {
+      ...store.webauthn_challenges[idx],
+      used_at: nowIso,
+    };
+    const consumed = store.webauthn_challenges[idx];
+    writeLocalStore(store);
+    return consumed;
+  },
+
+  async listUserPasskeys(userId: string): Promise<UserPasskey[]> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('user_passkeys')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+      return (data || []) as UserPasskey[];
+    }
+    return [...(readLocalStore().user_passkeys || [])]
+      .filter((p) => p.user_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+
+  async getUserPasskeyByCredentialId(credentialId: string): Promise<UserPasskey | null> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('user_passkeys')
+        .select('*')
+        .eq('credential_id', credentialId)
+        .maybeSingle();
+      return data as UserPasskey | null;
+    }
+    return (
+      (readLocalStore().user_passkeys || []).find((p) => p.credential_id === credentialId) || null
+    );
+  },
+
+  async createUserPasskey(input: {
+    user_id: string;
+    credential_id: string;
+    public_key: string;
+    counter: number;
+    device_type: 'singleDevice' | 'multiDevice';
+    backed_up: boolean;
+    transports: string[];
+    aaguid: string | null;
+    friendly_name: string;
+    rp_id: string;
+  }): Promise<UserPasskey> {
+    const now = new Date().toISOString();
+    const record: UserPasskey = {
+      id: crypto.randomUUID(),
+      user_id: input.user_id,
+      credential_id: input.credential_id,
+      public_key: input.public_key,
+      counter: input.counter,
+      device_type: input.device_type,
+      backed_up: input.backed_up,
+      transports: input.transports,
+      aaguid: input.aaguid,
+      friendly_name: input.friendly_name,
+      rp_id: input.rp_id,
+      last_used_at: null,
+      created_at: now,
+    };
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('user_passkeys')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data as UserPasskey;
+    }
+    const store = readLocalStore();
+    if (!store.user_passkeys) store.user_passkeys = [];
+    store.user_passkeys.push(record);
+    writeLocalStore(store);
+    return record;
+  },
+
+  async updateUserPasskeyUsage(passkeyId: string, counter: number): Promise<void> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      await getSupabaseAdmin()!
+        .from('user_passkeys')
+        .update({ counter, last_used_at: now })
+        .eq('id', passkeyId);
+      return;
+    }
+    const store = readLocalStore();
+    if (!store.user_passkeys) return;
+    const idx = store.user_passkeys.findIndex((p) => p.id === passkeyId);
+    if (idx !== -1) {
+      store.user_passkeys[idx].counter = counter;
+      store.user_passkeys[idx].last_used_at = now;
+      writeLocalStore(store);
+    }
+  },
+
+  async deleteUserPasskey(userId: string, passkeyId: string): Promise<boolean> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('user_passkeys')
+        .delete()
+        .eq('id', passkeyId)
+        .eq('user_id', userId)
+        .select('id');
+      return Boolean(data && data.length > 0);
+    }
+    const store = readLocalStore();
+    const before = (store.user_passkeys || []).length;
+    store.user_passkeys = (store.user_passkeys || []).filter(
+      (p) => !(p.id === passkeyId && p.user_id === userId)
+    );
+    const deleted = store.user_passkeys.length < before;
+    if (deleted) writeLocalStore(store);
+    return deleted;
   },
 
   async hasOrderMatchingFile(userId: string, fileUrl: string): Promise<boolean> {

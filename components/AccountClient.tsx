@@ -27,6 +27,7 @@ import {
 import { usePWA } from '@/hooks/usePWA';
 import { formatTripoliDateParts } from '@/lib/format';
 import type { User } from '@/lib/types';
+import { AccountSecuritySection } from './AccountSecuritySection';
 
 export function AccountClient({
   user: initialUser,
@@ -443,6 +444,9 @@ export function AccountClient({
           <span>{saving ? 'جاري الحفظ...' : 'حفظ التعديلات'}</span>
         </button>
       </form>
+
+      {/* Biometric Passkeys & Trusted Devices Security Management */}
+      <AccountSecuritySection />
 
       {/* Account Actions & Links */}
       <div className="tl-glass-card rounded-3xl p-5 space-y-2.5">
