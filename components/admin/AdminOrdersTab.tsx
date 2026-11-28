@@ -50,7 +50,18 @@ export function AdminOrdersTab({
   const [filterType, setFilterType] = useState<'all' | 'buy' | 'sell'>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | OrderStatus>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string>(initialOrderId || orders[0]?.id || '');
+  const [prevInitialOrderId, setPrevInitialOrderId] = useState<string | undefined>(initialOrderId);
   const [feedback, setFeedback] = useState('');
+
+  if (initialOrderId !== prevInitialOrderId) {
+    setPrevInitialOrderId(initialOrderId);
+    if (initialOrderId) {
+      setSelectedOrderId(initialOrderId);
+      setFilterType('all');
+      setFilterStatus('all');
+      setFeedback('');
+    }
+  }
 
   const filtered = orders.filter((o) => {
     if (filterType !== 'all' && o.type !== filterType) return false;

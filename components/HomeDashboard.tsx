@@ -14,11 +14,13 @@ import {
   FileText,
   Gift,
   Headphones,
+  PauseCircle,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
   TrendingUp,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { AppShell } from './AppShell';
 import { formatNumberEn, formatTripoliDateParts } from '@/lib/format';
@@ -100,6 +102,7 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const [rates, setRates] = useState<ExchangeRates>(initialRates);
   const [refreshing, setRefreshing] = useState(false);
+  const [pausedNotice, setPausedNotice] = useState<'buy' | 'sell' | 'maintenance' | null>(null);
 
   const handleRefreshRates = async () => {
     if (refreshing) return;
@@ -274,61 +277,98 @@ export function HomeDashboard({
             {(() => {
               const canBuy = rates.buy_enabled && !siteContent.maintenance_mode;
               const canSell = rates.sell_enabled && !siteContent.maintenance_mode;
+              const buyContent = (
+                <>
+                  <div className="w-11 h-11 rounded-full bg-white text-[#058E69] flex items-center justify-center shadow-md mb-2.5">
+                    <ArrowDown className="w-6 h-6 stroke-[2.5]" />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
+                      شراء USDT
+                    </span>
+                    <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] sm:text-xs text-emerald-50 font-medium">
+                    {siteContent.maintenance_mode
+                      ? 'المنصة قيد الصيانة'
+                      : rates.buy_enabled
+                        ? 'حول دينارك واستلم USDT'
+                        : 'الشراء متوقف مؤقتاً'}
+                  </p>
+                </>
+              );
+              const sellContent = (
+                <>
+                  <div className="w-11 h-11 rounded-full bg-white text-[#0043BD] flex items-center justify-center shadow-md mb-2.5">
+                    <ArrowUpRight className="w-6 h-6 stroke-[2.5]" />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
+                      بيع USDT
+                    </span>
+                    <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] sm:text-xs text-sky-50 font-medium">
+                    {siteContent.maintenance_mode
+                      ? 'المنصة قيد الصيانة'
+                      : rates.sell_enabled
+                        ? 'أرسل USDT واستلم دينارك'
+                        : 'البيع متوقف مؤقتاً'}
+                  </p>
+                </>
+              );
+
               return (
                 <>
-                  <Link
-                    href={canBuy ? '/buy' : '#'}
-                    aria-disabled={!canBuy}
-                    className={`tl-buy-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] ${
-                      !canBuy ? 'opacity-60 pointer-events-none' : 'hover:brightness-105'
-                    }`}
-                  >
-                    <div className="w-11 h-11 rounded-full bg-white text-[#058E69] flex items-center justify-center shadow-md mb-2.5">
-                      <ArrowDown className="w-6 h-6 stroke-[2.5]" />
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
-                        شراء USDT
+                  {canBuy ? (
+                    <Link
+                      href="/buy"
+                      className="tl-buy-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] hover:brightness-105"
+                    >
+                      {buyContent}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
+                      }
+                      aria-disabled="true"
+                      className="tl-buy-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] opacity-70 hover:opacity-90 cursor-pointer relative"
+                    >
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/50 text-[10px] font-bold text-rose-200">
+                        متوقف
                       </span>
-                      <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] sm:text-xs text-emerald-50 font-medium">
-                      {siteContent.maintenance_mode
-                        ? 'المنصة قيد الصيانة'
-                        : rates.buy_enabled
-                          ? 'حول دينارك واستلم USDT'
-                          : 'الشراء متوقف مؤقتاً'}
-                    </p>
-                  </Link>
+                      {buyContent}
+                    </button>
+                  )}
 
-                  <Link
-                    href={canSell ? '/sell' : '#'}
-                    aria-disabled={!canSell}
-                    className={`tl-sell-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] ${
-                      !canSell ? 'opacity-60 pointer-events-none' : 'hover:brightness-105'
-                    }`}
-                  >
-                    <div className="w-11 h-11 rounded-full bg-white text-[#0043BD] flex items-center justify-center shadow-md mb-2.5">
-                      <ArrowUpRight className="w-6 h-6 stroke-[2.5]" />
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
-                        بيع USDT
+                  {canSell ? (
+                    <Link
+                      href="/sell"
+                      className="tl-sell-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] hover:brightness-105"
+                    >
+                      {sellContent}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'sell')
+                      }
+                      aria-disabled="true"
+                      className="tl-sell-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] opacity-70 hover:opacity-90 cursor-pointer relative"
+                    >
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/50 text-[10px] font-bold text-rose-200">
+                        متوقف
                       </span>
-                      <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] sm:text-xs text-sky-50 font-medium">
-                      {siteContent.maintenance_mode
-                        ? 'المنصة قيد الصيانة'
-                        : rates.sell_enabled
-                          ? 'أرسل USDT واستلم دينارك'
-                          : 'البيع متوقف مؤقتاً'}
-                    </p>
-                  </Link>
+                      {sellContent}
+                    </button>
+                  )}
                 </>
               );
             })()}
@@ -468,12 +508,38 @@ export function HomeDashboard({
                       : 'تحقق برقم هاتفك عبر رمز التحقق لإنشاء ومتابعة طلباتك.'}
                   </p>
                 </div>
-                <Link
-                  href={user ? '/buy' : '/login'}
-                  className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
-                >
-                  {user ? 'ابدأ الآن' : 'تسجيل الدخول'}
-                </Link>
+                {!user ? (
+                  <Link
+                    href="/login"
+                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                  >
+                    تسجيل الدخول
+                  </Link>
+                ) : rates.buy_enabled && !siteContent.maintenance_mode ? (
+                  <Link
+                    href="/buy"
+                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                  >
+                    ابدأ الآن
+                  </Link>
+                ) : rates.sell_enabled && !siteContent.maintenance_mode ? (
+                  <Link
+                    href="/sell"
+                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                  >
+                    ابدأ الآن
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
+                    }
+                    className="px-4 py-2 rounded-xl bg-white/10 text-slate-200 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-white/15 transition"
+                  >
+                    ابدأ الآن
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -556,6 +622,66 @@ export function HomeDashboard({
           </div>
         </aside>
       </div>
+      {/* Paused Trading / Maintenance Notice Modal */}
+      {pausedNotice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="paused-notice-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-[#09152E] border border-rose-400/35 p-6 shadow-2xl space-y-4 text-center relative">
+            <button
+              type="button"
+              onClick={() => setPausedNotice(null)}
+              aria-label="إغلاق"
+              className="absolute top-4 left-4 w-8 h-8 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300">
+              <PauseCircle className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 id="paused-notice-title" className="text-base font-extrabold text-white">
+                {pausedNotice === 'maintenance'
+                  ? 'المنصة في وضع الصيانة حالياً'
+                  : pausedNotice === 'buy'
+                    ? 'عمليات الشراء متوقفة مؤقتاً'
+                    : 'عمليات البيع متوقفة مؤقتاً'}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {pausedNotice === 'maintenance'
+                  ? siteContent.maintenance_message ||
+                    'يجري العمل حالياً على صيانة المنصة وتحديث الخدمات، يرجى المحاولة لاحقاً.'
+                  : pausedNotice === 'buy'
+                    ? 'عذراً، تم إيقاف استقبال طلبات شراء USDT مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً أو متابعة الإشعارات.'
+                    : 'عذراً، تم إيقاف استقبال طلبات بيع USDT مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً أو متابعة الإشعارات.'}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPausedNotice(null)}
+                className="flex-1 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs hover:bg-emerald-400 transition"
+              >
+                حسناً، فهمت
+              </button>
+              <Link
+                href="/contact"
+                onClick={() => setPausedNotice(null)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+              >
+                <Headphones className="w-3.5 h-3.5" />
+                <span>الدعم الفني</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

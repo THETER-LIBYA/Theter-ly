@@ -5,13 +5,29 @@ import { isVapidEnvConfigured } from '@/lib/push';
 import { isResalaConfigured } from '@/lib/resala';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
+function toTripoliDayKey(dateInput: Date | string): string {
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Tripoli',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+function toDayMonthLabel(dayKey: string): string {
+  const [, month, day] = dayKey.split('-');
+  return day && month ? `${day}/${month}` : dayKey;
+}
+
 export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'overview');
   if (!check.ok) return check.response;
 
   const [users, orders, ledger, rates, auditLogs] = await Promise.all([
     db.listUsers(),
-    db.listOrders({ limit: 500 }),
+    db.listOrders({ limit: 1000 }),
     db.listLedgerEntries(500),
     db.getExchangeRates(),
     db.listAuditLogs(20),
@@ -19,7 +35,9 @@ export async function GET(req: NextRequest) {
 
   const buyOrders = orders.filter((o) => o.type === 'buy');
   const sellOrders = orders.filter((o) => o.type === 'sell');
-  const pendingOrders = orders.filter((o) => ['pending_review', 'under_review', 'needs_edit', 'approved'].includes(o.status));
+  const pendingOrders = orders.filter((o) =>
+    ['pending_review', 'under_review', 'needs_edit', 'approved'].includes(o.status)
+  );
   const completedOrders = orders.filter((o) => o.status === 'completed');
   const rejectedOrders = orders.filter((o) => o.status === 'rejected');
 
@@ -30,7 +48,49 @@ export async function GET(req: NextRequest) {
     .filter((l) => l.entry_type === 'platform_margin' && l.currency === 'LYD')
     .reduce((sum, l) => sum + Number(l.amount || 0), 0);
 
-  // Daily aggregation (last 7 days) & Monthly aggregation
+  // Build continuous 90-day window in Africa/Tripoli timezone
+  const dailySeriesMap = new Map<
+    string,
+    { date: string; label: string; buyCount: number; sellCount: number; usdt: number; count: number; profitLyd: number }
+  >();
+  const now = new Date();
+  for (let offset = 89; offset >= 0; offset -= 1) {
+    const d = new Date(now.getTime() - offset * 24 * 60 * 60 * 1000);
+    const key = toTripoliDayKey(d);
+    if (key && !dailySeriesMap.has(key)) {
+      dailySeriesMap.set(key, {
+        date: key,
+        label: toDayMonthLabel(key),
+        buyCount: 0,
+        sellCount: 0,
+        usdt: 0,
+        count: 0,
+        profitLyd: 0,
+      });
+    }
+  }
+
+  for (const order of orders) {
+    if (order.status === 'cancelled') continue;
+    const key = toTripoliDayKey(order.created_at);
+    const bucket = dailySeriesMap.get(key);
+    if (!bucket) continue;
+    if (order.type === 'buy') bucket.buyCount += 1;
+    else if (order.type === 'sell') bucket.sellCount += 1;
+    bucket.count += 1;
+    if (order.status === 'completed') {
+      const estProfit =
+        order.type === 'buy'
+          ? Number(order.usdt_amount) * Math.max(0, Number(rates.buy_margin))
+          : Number(order.usdt_amount) * Math.max(0, Math.abs(Number(rates.sell_margin)));
+      bucket.usdt += Number(order.usdt_amount || 0);
+      bucket.profitLyd += estProfit;
+    }
+  }
+
+  const dailyActivity90d = Array.from(dailySeriesMap.values());
+
+  // Legacy completed daily/monthly summaries
   const dailyMap = new Map<string, { date: string; usdt: number; count: number; profitLyd: number }>();
   const monthlyMap = new Map<string, { month: string; usdt: number; count: number; profitLyd: number }>();
 
@@ -67,6 +127,14 @@ export async function GET(req: NextRequest) {
       totalVolumeLyd,
       totalMarginProfitLyd,
     },
+    rates: {
+      buy_enabled: Boolean(rates.buy_enabled),
+      sell_enabled: Boolean(rates.sell_enabled),
+      buy_rate: Number(rates.buy_rate),
+      sell_rate: Number(rates.sell_rate),
+      source: rates.source,
+    },
+    dailyActivity90d,
     dailyStats: Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)).slice(-14),
     monthlyStats: Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month)).slice(-12),
     recentOrders: orders.slice(0, 8),

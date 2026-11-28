@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
+import { ArrowRight, Headphones, PauseCircle, Wrench } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { SellOrderForm } from '@/components/SellOrderForm';
 import { requireOnboardedUser } from '@/lib/auth';
@@ -30,9 +32,45 @@ export default async function SellPage() {
       unreadNotifications={unreadNotifications}
     >
       {siteContent.maintenance_mode ? (
-        <div className="tl-glass-card rounded-3xl p-6 text-center max-w-md mx-auto my-6 space-y-3 border border-amber-400/40">
+        <div className="tl-glass-card rounded-3xl p-6 text-center max-w-md mx-auto my-6 space-y-4 border border-amber-400/40">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+            <Wrench className="w-7 h-7" />
+          </div>
           <h1 className="text-lg font-extrabold text-amber-300">المنصة في وضع الصيانة</h1>
           <p className="text-xs text-slate-200 leading-relaxed">{siteContent.maintenance_message}</p>
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>العودة للرئيسية</span>
+          </Link>
+        </div>
+      ) : !rates.sell_enabled ? (
+        <div className="tl-glass-card rounded-3xl p-6 text-center max-w-md mx-auto my-6 space-y-4 border border-rose-500/40">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300">
+            <PauseCircle className="w-7 h-7" />
+          </div>
+          <h1 className="text-lg font-extrabold text-white">عمليات بيع USDT متوقفة مؤقتاً</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            تم إيقاف استقبال طلبات البيع الجديدة مؤقتاً من قبل الإدارة. يمكنك متابعة طلباتك الحالية أو التواصل مع فريق الدعم الفني.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 text-xs font-extrabold hover:bg-emerald-400 transition"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>العودة للرئيسية</span>
+            </Link>
+            <Link
+              href="/contact"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition"
+            >
+              <Headphones className="w-4 h-4" />
+              <span>الدعم الفني</span>
+            </Link>
+          </div>
         </div>
       ) : (
         <SellOrderForm rates={rates} wallets={wallets} user={user} />

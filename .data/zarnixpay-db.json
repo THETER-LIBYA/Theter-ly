@@ -92,19 +92,19 @@
   "exchange_rates": {
     "id": "default",
     "source": "prices_ly",
-    "base_usd_lyd": 11.4,
+    "base_usd_lyd": 11.17,
     "buy_margin": 0.25,
     "sell_margin": -0.25,
-    "buy_rate": 11.65,
-    "sell_rate": 11.15,
+    "buy_rate": 11.42,
+    "sell_rate": 10.92,
     "auto_update_enabled": true,
     "buy_enabled": true,
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "1970-01-01T00:00:00.000Z",
+    "last_fetched_at": "2026-11-28T20:16:39.194Z",
     "updated_by": null,
-    "updated_at": "2026-11-28T16:47:42.298Z"
+    "updated_at": "2026-11-28T20:16:39.195Z"
   },
   "payment_accounts": [
     {

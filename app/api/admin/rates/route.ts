@@ -82,6 +82,8 @@ export async function PATCH(req: NextRequest) {
     details_json: {
       buy_rate: updated.buy_rate,
       sell_rate: updated.sell_rate,
+      buy_enabled: updated.buy_enabled,
+      sell_enabled: updated.sell_enabled,
       source: updated.source,
       auto_update_enabled: updated.auto_update_enabled,
     },
