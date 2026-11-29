@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getUserDailyLimitSummary } from '@/lib/limits';
 import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
 import { isValidTronAddress, sanitizeUrl, verifyOrigin } from '@/lib/security';
 
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
   }
   if (!user.terms_accepted_at || !user.onboarding_completed) {
     return NextResponse.json(
-      { error: 'يرجى الموافقة على الشروط والأحكام واستكمال بيانات التوثيق أولاً' },
+      { error: 'يرجى الموافقة على الشروط والأحكام واستكمال بياناتك الأساسية أولاً' },
       { status: 403 }
     );
   }
@@ -34,9 +35,10 @@ export async function POST(req: NextRequest) {
       idempotencyKey?: string;
     };
 
-    const [rates, siteContent] = await Promise.all([
+    const [rates, siteContent, userOrders] = await Promise.all([
       db.getExchangeRates(),
       db.getSiteContent(),
+      db.listOrders({ userId: user.id, limit: 200 }),
     ]);
     if (siteContent.maintenance_mode) {
       return NextResponse.json(
@@ -61,6 +63,20 @@ export async function POST(req: NextRequest) {
           error: `الحد المسموح للشراء بين ${rates.min_order_usdt} و ${rates.max_order_usdt} USDT`,
         },
         { status: 400 }
+      );
+    }
+
+    const dailyLimit = getUserDailyLimitSummary(user, rates, userOrders);
+    if (usdtAmount > dailyLimit.remainingUsdt) {
+      return NextResponse.json(
+        {
+          error: dailyLimit.isVerified
+            ? `تجاوزت الحد اليومي المتاح للحساب الموثق (${dailyLimit.dailyLimitUsdt} USDT). المتبقي لك اليوم: ${dailyLimit.remainingUsdt.toFixed(2)} USDT.`
+            : `تجاوزت الحد اليومي للحساب غير الموثق (${dailyLimit.dailyLimitUsdt} USDT). المتبقي لك اليوم: ${dailyLimit.remainingUsdt.toFixed(2)} USDT. يمكنك توثيق حسابك من الإعدادات لرفع الحد إلى ${dailyLimit.verifiedLimitUsdt} USDT يومياً.`,
+          code: 'DAILY_LIMIT_EXCEEDED',
+          dailyLimit,
+        },
+        { status: 403 }
       );
     }
 

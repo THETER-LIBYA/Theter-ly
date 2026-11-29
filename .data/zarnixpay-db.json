@@ -102,9 +102,11 @@
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "2026-11-28T20:16:39.194Z",
+    "last_fetched_at": "2026-11-29T08:29:37.542Z",
     "updated_by": null,
-    "updated_at": "2026-11-28T20:16:39.195Z"
+    "updated_at": "2026-11-29T08:29:37.542Z",
+    "unverified_daily_limit_usdt": 100,
+    "verified_daily_limit_usdt": 1000
   },
   "payment_accounts": [
     {

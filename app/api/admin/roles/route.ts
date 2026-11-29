@@ -227,17 +227,24 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  await db.deleteAdminRole(id);
+  try {
+    await db.deleteAdminRole(id);
 
-  await db.appendAuditLog({
-    actor_id: check.admin.actorId,
-    actor_role: check.admin.actorRole,
-    action: 'ROLE_DELETED',
-    target_type: 'admin_role',
-    target_id: id,
-    details_json: { slug: existing.slug, name_ar: existing.name_ar },
-    ip_address: getClientIp(req),
-  });
+    await db.appendAuditLog({
+      actor_id: check.admin.actorId,
+      actor_role: check.admin.actorRole,
+      action: 'ROLE_DELETED',
+      target_type: 'admin_role',
+      target_id: id,
+      details_json: { slug: existing.slug, name_ar: existing.name_ar },
+      ip_address: getClientIp(req),
+    });
 
-  return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'تعذر حذف الدور المخصص' },
+      { status: 500 }
+    );
+  }
 }

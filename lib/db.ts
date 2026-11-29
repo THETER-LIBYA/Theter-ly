@@ -413,6 +413,8 @@ function createInitialStore(): LocalStore {
       sell_enabled: true,
       min_order_usdt: 10,
       max_order_usdt: 25000,
+      unverified_daily_limit_usdt: 100,
+      verified_daily_limit_usdt: 1000,
       last_fetched_at: '1970-01-01T00:00:00.000Z',
       updated_by: null,
       updated_at: now,
@@ -1403,15 +1405,26 @@ export const db = {
 
   // --- Exchange Rates ---
   async getExchangeRates(): Promise<ExchangeRates> {
+    const normalizeRates = (raw: ExchangeRates): ExchangeRates => ({
+      ...raw,
+      unverified_daily_limit_usdt: Number(raw.unverified_daily_limit_usdt ?? 100) || 100,
+      verified_daily_limit_usdt: Number(raw.verified_daily_limit_usdt ?? 1000) || 1000,
+    });
     if (isSupabaseConfigured()) {
       const sb = getSupabaseAdmin()!;
       const { data } = await sb.from('exchange_rates').select('*').eq('id', 'default').maybeSingle();
-      if (data) return data as ExchangeRates;
+      if (data) return normalizeRates(data as ExchangeRates);
       const defaults = createInitialStore().exchange_rates;
-      await sb.from('exchange_rates').upsert(defaults);
+      const { error } = await sb.from('exchange_rates').upsert(defaults);
+      if (error && /unverified_daily_limit_usdt|verified_daily_limit_usdt|column/i.test(error.message)) {
+        const legacyDefaults = { ...defaults } as Record<string, unknown>;
+        delete legacyDefaults.unverified_daily_limit_usdt;
+        delete legacyDefaults.verified_daily_limit_usdt;
+        await sb.from('exchange_rates').upsert(legacyDefaults);
+      }
       return defaults;
     }
-    return readLocalStore().exchange_rates;
+    return normalizeRates(readLocalStore().exchange_rates);
   },
 
   async updateExchangeRates(patch: Partial<ExchangeRates>): Promise<ExchangeRates> {
@@ -1419,16 +1432,57 @@ export const db = {
     const updated: ExchangeRates = {
       ...current,
       ...patch,
+      unverified_daily_limit_usdt: Number(
+        patch.unverified_daily_limit_usdt ?? current.unverified_daily_limit_usdt ?? 100
+      ),
+      verified_daily_limit_usdt: Number(
+        patch.verified_daily_limit_usdt ?? current.verified_daily_limit_usdt ?? 1000
+      ),
       updated_at: new Date().toISOString(),
     };
     if (isSupabaseConfigured()) {
-      const { data, error } = await getSupabaseAdmin()!
+      const sb = getSupabaseAdmin()!;
+      const { data, error } = await sb
         .from('exchange_rates')
         .upsert(updated)
         .select()
         .single();
-      if (error) throw new Error(error.message);
-      return data as ExchangeRates;
+      if (error) {
+        if (/unverified_daily_limit_usdt|verified_daily_limit_usdt|column/i.test(error.message)) {
+          if (
+            patch.unverified_daily_limit_usdt !== undefined ||
+            patch.verified_daily_limit_usdt !== undefined
+          ) {
+            throw new Error(
+              'يرجى تنفيذ ملف الترحيل Migration 005 في Supabase لإضافة حقول الحدود اليومية'
+            );
+          }
+          const legacyPayload = { ...updated } as Record<string, unknown>;
+          delete legacyPayload.unverified_daily_limit_usdt;
+          delete legacyPayload.verified_daily_limit_usdt;
+          const retry = await sb
+            .from('exchange_rates')
+            .upsert(legacyPayload)
+            .select()
+            .single();
+          if (retry.error) throw new Error(retry.error.message);
+          return {
+            ...(retry.data as ExchangeRates),
+            unverified_daily_limit_usdt: updated.unverified_daily_limit_usdt,
+            verified_daily_limit_usdt: updated.verified_daily_limit_usdt,
+          };
+        }
+        throw new Error(error.message);
+      }
+      return {
+        ...(data as ExchangeRates),
+        unverified_daily_limit_usdt: Number(
+          (data as ExchangeRates).unverified_daily_limit_usdt ?? 100
+        ),
+        verified_daily_limit_usdt: Number(
+          (data as ExchangeRates).verified_daily_limit_usdt ?? 1000
+        ),
+      };
     }
     const store = readLocalStore();
     store.exchange_rates = updated;
@@ -1504,10 +1558,21 @@ export const db = {
 
   async deletePaymentAccount(id: string): Promise<void> {
     if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('payment_accounts').delete().eq('id', id);
+      const sb = getSupabaseAdmin()!;
+      const { error: unlinkErr } = await sb
+        .from('orders')
+        .update({ bank_account_id: null })
+        .eq('bank_account_id', id);
+      if (unlinkErr) throw new Error(unlinkErr.message);
+
+      const { error } = await sb.from('payment_accounts').delete().eq('id', id);
+      if (error) throw new Error(error.message);
       return;
     }
     const store = readLocalStore();
+    store.orders = store.orders.map((o) =>
+      o.bank_account_id === id ? { ...o, bank_account_id: null } : o
+    );
     store.payment_accounts = store.payment_accounts.filter((a) => a.id !== id);
     writeLocalStore(store);
   },
@@ -1602,10 +1667,21 @@ export const db = {
 
   async deletePlatformWallet(id: string): Promise<void> {
     if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('platform_wallets').delete().eq('id', id);
+      const sb = getSupabaseAdmin()!;
+      const { error: unlinkErr } = await sb
+        .from('orders')
+        .update({ platform_wallet_id: null })
+        .eq('platform_wallet_id', id);
+      if (unlinkErr) throw new Error(unlinkErr.message);
+
+      const { error } = await sb.from('platform_wallets').delete().eq('id', id);
+      if (error) throw new Error(error.message);
       return;
     }
     const store = readLocalStore();
+    store.orders = store.orders.map((o) =>
+      o.platform_wallet_id === id ? { ...o, platform_wallet_id: null } : o
+    );
     store.platform_wallets = store.platform_wallets.filter((w) => w.id !== id);
     writeLocalStore(store);
   },
@@ -2452,7 +2528,12 @@ export const db = {
 
   async deleteAdminRole(id: string): Promise<void> {
     if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('admin_roles').delete().eq('id', id).eq('is_system', false);
+      const { error } = await getSupabaseAdmin()!
+        .from('admin_roles')
+        .delete()
+        .eq('id', id)
+        .eq('is_system', false);
+      if (error) throw new Error(error.message);
       return;
     }
     const store = readLocalStore();
@@ -2567,7 +2648,12 @@ export const db = {
 
   async deleteAdminStaff(id: string): Promise<void> {
     if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('admin_staff').delete().eq('id', id);
+      const sb = getSupabaseAdmin()!;
+      const { error: sessErr } = await sb.from('admin_sessions').delete().eq('staff_id', id);
+      if (sessErr) throw new Error(sessErr.message);
+
+      const { error } = await sb.from('admin_staff').delete().eq('id', id);
+      if (error) throw new Error(error.message);
       return;
     }
     const store = readLocalStore();

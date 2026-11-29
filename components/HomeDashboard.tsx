@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from './AppShell';
 import { formatNumberEn, formatTripoliDateParts } from '@/lib/format';
-import type { ExchangeRates, Order, SiteContent, User } from '@/lib/types';
+import type { DailyLimitSummary, ExchangeRates, Order, SiteContent, User } from '@/lib/types';
 
 interface HomeDashboardProps {
   initialRates: ExchangeRates;
@@ -32,6 +32,7 @@ interface HomeDashboardProps {
   user: User | null;
   recentOrders: Order[];
   unreadNotifications: number;
+  dailyLimit?: DailyLimitSummary;
 }
 
 const ORDER_STATUS_META: Record<
@@ -99,6 +100,7 @@ export function HomeDashboard({
   user,
   recentOrders,
   unreadNotifications,
+  dailyLimit,
 }: HomeDashboardProps) {
   const [rates, setRates] = useState<ExchangeRates>(initialRates);
   const [refreshing, setRefreshing] = useState(false);
@@ -164,7 +166,7 @@ export function HomeDashboard({
         <div className="lg:col-span-7 space-y-3.5">
           {/* Welcome & Verification Card */}
           <Link
-            href={user ? '/account' : '/login'}
+            href={user ? (user.kyc_status === 'verified' ? '/account' : '/account?tab=settings&section=kyc') : '/login'}
             className="tl-glass-card rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 hover:border-sky-400/35 transition group"
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -191,12 +193,12 @@ export function HomeDashboard({
                 >
                   {user
                     ? user.kyc_status === 'verified'
-                      ? 'حسابك موثق'
+                      ? `حساب موثق · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '1000'} USDT`
                       : user.kyc_status === 'needs_reverification'
                         ? 'مطلوب إعادة توثيق المستندات'
                         : user.kyc_status === 'pending'
-                          ? 'مستنداتك قيد المراجعة — حسابك مفتوح'
-                          : 'حساب نشط — اضغط لاستكمال التوثيق'
+                          ? `التوثيق قيد المراجعة · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '100'} USDT`
+                          : `حساب أساسي (${dailyLimit?.dailyLimitUsdt ?? 100} USDT/يوم) · وثّق لرفع الحد`
                     : 'اضغط لتسجيل الدخول عبر رمز التحقق'}
                 </p>
               </div>

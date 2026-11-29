@@ -5,6 +5,7 @@ import { AppShell } from '@/components/AppShell';
 import { SellOrderForm } from '@/components/SellOrderForm';
 import { requireOnboardedUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getUserDailyLimitSummary } from '@/lib/limits';
 import { getOrRefreshRates } from '@/lib/prices';
 
 export const dynamic = 'force-dynamic';
@@ -16,14 +17,16 @@ export const metadata: Metadata = {
 
 export default async function SellPage() {
   const user = await requireOnboardedUser();
-  const [{ rates }, wallets, siteContent, notifs] = await Promise.all([
+  const [{ rates }, wallets, siteContent, notifs, userOrders] = await Promise.all([
     getOrRefreshRates(false),
     db.listPlatformWallets(true),
     db.getSiteContent(),
     db.listUserNotifications(user.id, 50),
+    db.listOrders({ userId: user.id, limit: 200 }),
   ]);
 
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
+  const dailyLimit = getUserDailyLimitSummary(user, rates, userOrders);
 
   return (
     <AppShell
@@ -73,7 +76,12 @@ export default async function SellPage() {
           </div>
         </div>
       ) : (
-        <SellOrderForm rates={rates} wallets={wallets} user={user} />
+        <SellOrderForm
+          rates={rates}
+          wallets={wallets}
+          user={user}
+          dailyLimit={dailyLimit}
+        />
       )}
     </AppShell>
   );

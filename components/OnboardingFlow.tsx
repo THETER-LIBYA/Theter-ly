@@ -4,14 +4,13 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  BadgeCheck,
   CheckCircle2,
-  FileCheck,
   Loader2,
   MapPin,
   Scale,
   ShieldAlert,
   ShieldCheck,
-  Upload,
   UserCheck,
 } from 'lucide-react';
 import type { User } from '@/lib/types';
@@ -46,29 +45,29 @@ const LIBYAN_CITIES = [
 export function OnboardingFlow({
   user,
   appName,
+  unverifiedLimitUsdt = 100,
+  verifiedLimitUsdt = 1000,
 }: {
   user: User;
   appName: string;
+  unverifiedLimitUsdt?: number;
+  verifiedLimitUsdt?: number;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState<'terms' | 'kyc'>(
-    user.terms_accepted_at ? 'kyc' : 'terms'
+  const [step, setStep] = useState<'terms' | 'profile'>(
+    user.terms_accepted_at ? 'profile' : 'terms'
   );
 
   // Terms step
   const [agreed, setAgreed] = useState(false);
   const [termsLoading, setTermsLoading] = useState(false);
 
-  // KYC profile step
+  // Basic Profile step (no mandatory documents)
   const [firstName, setFirstName] = useState(user.first_name || '');
   const [lastName, setLastName] = useState(user.last_name || '');
   const [city, setCity] = useState('طرابلس');
   const [neighborhood, setNeighborhood] = useState('');
-  const [passportUrl, setPassportUrl] = useState(user.passport_image_url || '');
-  const [birthCertUrl, setBirthCertUrl] = useState(user.birth_cert_image_url || '');
-  const [uploadingPassport, setUploadingPassport] = useState(false);
-  const [uploadingBirth, setUploadingBirth] = useState(false);
-  const [submittingKyc, setSubmittingKyc] = useState(false);
+  const [submittingProfile, setSubmittingProfile] = useState(false);
   const [error, setError] = useState('');
 
   const handleAcceptTerms = async (e: React.FormEvent) => {
@@ -90,7 +89,7 @@ export function OnboardingFlow({
         setError(data.error || 'تعذر حفظ الموافقة');
         return;
       }
-      setStep('kyc');
+      setStep('profile');
       router.refresh();
     } catch {
       setError('حدث خطأ في الاتصال بالخادم');
@@ -99,37 +98,7 @@ export function OnboardingFlow({
     }
   };
 
-  const handleUploadDoc = async (
-    kind: 'passport' | 'birth',
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError('');
-    if (kind === 'passport') setUploadingPassport(true);
-    else setUploadingBirth(true);
-
-    try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('folder', 'kyc');
-      const res = await fetch('/api/upload', { method: 'POST', body: fd });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        setError(data.error || 'تعذر رفع الصورة، يرجى المحاولة بصورة واضحة');
-        return;
-      }
-      if (kind === 'passport') setPassportUrl(data.url);
-      else setBirthCertUrl(data.url);
-    } catch {
-      setError('حدث خطأ أثناء رفع الملف');
-    } finally {
-      if (kind === 'passport') setUploadingPassport(false);
-      else setUploadingBirth(false);
-    }
-  };
-
-  const handleSubmitKyc = async (e: React.FormEvent) => {
+  const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -137,16 +106,12 @@ export function OnboardingFlow({
       setError('يرجى إدخال الاسم واللقب بشكل صحيح');
       return;
     }
-    if (!passportUrl || !birthCertUrl) {
-      setError('يرجى رفع صورة جواز السفر وصورة شهادة الميلاد لاستكمال فتح الحساب');
-      return;
-    }
 
     const cityArea = neighborhood.trim()
       ? `${city} — ${neighborhood.trim()}`
       : city;
 
-    setSubmittingKyc(true);
+    setSubmittingProfile(true);
     try {
       const res = await fetch('/api/auth/me', {
         method: 'PATCH',
@@ -156,20 +121,18 @@ export function OnboardingFlow({
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           city_area: cityArea,
-          passport_image_url: passportUrl,
-          birth_cert_image_url: birthCertUrl,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        setError(data.error || 'تعذر حفظ بيانات التوثيق');
+        setError(data.error || 'تعذر حفظ البيانات الأساسية');
         return;
       }
       router.refresh();
     } catch {
       setError('حدث خطأ في الاتصال بالخادم');
     } finally {
-      setSubmittingKyc(false);
+      setSubmittingProfile(false);
     }
   };
 
@@ -177,22 +140,38 @@ export function OnboardingFlow({
     <div className="max-w-2xl mx-auto my-2 space-y-4">
       {/* Progress Indicator */}
       <div className="tl-glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3 text-xs">
-        <div className={`flex items-center gap-2 font-bold ${step === 'terms' ? 'text-[#10F5A6]' : 'text-emerald-300'}`}>
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
-            step === 'terms' ? 'bg-[#10F5A6] text-slate-950' : 'bg-emerald-500/20 text-[#10F5A6]'
-          }`}>
+        <div
+          className={`flex items-center gap-2 font-bold ${
+            step === 'terms' ? 'text-[#10F5A6]' : 'text-emerald-300'
+          }`}
+        >
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
+              step === 'terms'
+                ? 'bg-[#10F5A6] text-slate-950'
+                : 'bg-emerald-500/20 text-[#10F5A6]'
+            }`}
+          >
             1
           </span>
-          <span>الشروط والأحكام وإخلاء المسؤولية</span>
+          <span>الشروط والأحكام</span>
         </div>
         <div className="h-px flex-1 bg-white/10" />
-        <div className={`flex items-center gap-2 font-bold ${step === 'kyc' ? 'text-[#10F5A6]' : 'text-slate-400'}`}>
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
-            step === 'kyc' ? 'bg-[#10F5A6] text-slate-950' : 'bg-white/10 text-slate-400'
-          }`}>
+        <div
+          className={`flex items-center gap-2 font-bold ${
+            step === 'profile' ? 'text-[#10F5A6]' : 'text-slate-400'
+          }`}
+        >
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
+              step === 'profile'
+                ? 'bg-[#10F5A6] text-slate-950'
+                : 'bg-white/10 text-slate-400'
+            }`}
+          >
             2
           </span>
-          <span>البيانات الشخصية والوثائق</span>
+          <span>البيانات الأساسية</span>
         </div>
       </div>
 
@@ -218,7 +197,7 @@ export function OnboardingFlow({
             </div>
           </div>
 
-          <div className="max-h-[420px] overflow-y-auto rounded-2xl bg-[#071124] border border-white/10 p-4 space-y-4 text-xs text-slate-200 leading-relaxed">
+          <div className="max-h-[400px] overflow-y-auto rounded-2xl bg-[#071124] border border-white/10 p-4 space-y-4 text-xs text-slate-200 leading-relaxed">
             <section className="space-y-1.5">
               <h2 className="text-sm font-extrabold text-rose-300 flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -244,7 +223,7 @@ export function OnboardingFlow({
                 ثالثاً: ملكية الحسابات ومطابقة الهوية
               </h2>
               <p>
-                يلتزم المستخدم بأن تكون جميع الحوالات المصرفية الواردة والصادرة (LYPay / OnePay / المصارف المحلية) من وإلى حسابات مصرفية تعود له شخصياً ومطابقة لبيانات جواز سفره وشهادة ميلاده المسجلة في المنصة. يُحظر تماماً الدفع أو الاستلام عبر حسابات لأطراف ثالثة مجهولة أو شركات غير مخولة، وفي حال مخالفة ذلك يحق للإدارة رفض الطلب أو تجميده لحين استيفاء التحقق القانوني.
+                يلتزم المستخدم بأن تكون جميع الحوالات المصرفية الواردة والصادرة (LYPay / OnePay / المصارف المحلية) من وإلى حسابات مصرفية تعود له شخصياً ومطابقة لبياناته المسجلة في المنصة. يُحظر تماماً الدفع أو الاستلام عبر حسابات لأطراف ثالثة مجهولة أو شركات غير مخولة، وفي حال مخالفة ذلك يحق للإدارة رفض الطلب أو تجميده لحين استيفاء التحقق القانوني.
               </p>
             </section>
 
@@ -259,10 +238,10 @@ export function OnboardingFlow({
 
             <section className="space-y-1.5">
               <h2 className="text-sm font-extrabold text-white">
-                خامساً: التحقق من الوثائق وإعادة التوثيق
+                خامساً: مستويات الحساب والحدود اليومية للتداول
               </h2>
               <p>
-                يتم فتح الحساب للمستخدم مباشرة بعد استكمال بياناته، وتخضع الوثائق المرفوعة (جواز السفر وشهادة الميلاد) للمراجعة والتدقيق من فريق الامتثال. في حال تبين أن أياً من الصور غير واضح أو غير صحيح أو غير مطابق، يحق للإدارة إرسال إشعار رسمي بإعادة التوثيق وتقييد المزايا أو العمليات حتى تصحيح الوثائق.
+                يبدأ حسابك مباشرة بعد إدخال بياناتك الأساسية بحد يومي قدره {unverifiedLimitUsdt} USDT دون الحاجة لرفع مستندات رسمية مسبقاً. وعند رغبتك في زيادة الحد اليومي إلى {verifiedLimitUsdt} USDT، يمكنك رفع جواز السفر وشهادة الميلاد في أي وقت من صفحة إعدادات الحساب لمراجعتها وتوثيق حسابك بالكامل.
               </p>
             </section>
           </div>
@@ -298,15 +277,15 @@ export function OnboardingFlow({
           </button>
         </form>
       ) : (
-        <form onSubmit={handleSubmitKyc} className="tl-glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <form onSubmit={handleSubmitProfile} className="tl-glass-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-3 border-b border-white/10 pb-4">
             <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
               <UserCheck className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-extrabold text-white">استكمال البيانات الشخصية والتوثيق</h1>
+              <h1 className="text-lg font-extrabold text-white">استكمال البيانات الأساسية</h1>
               <p className="text-xs text-slate-300 mt-0.5">
-                أدخل بياناتك الحقيقية وأرفق الوثائق المطلوبة ليتم فتح حسابك فوراً
+                أدخل اسمك ومدينتك لبدء التداول فوراً — بدون الحاجة لرفع مستندات الآن
               </p>
             </div>
           </div>
@@ -317,6 +296,7 @@ export function OnboardingFlow({
               <input
                 type="text"
                 required
+                minLength={2}
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="مثال: محمد"
@@ -329,6 +309,7 @@ export function OnboardingFlow({
               <input
                 type="text"
                 required
+                minLength={2}
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="مثال: الزنتاني"
@@ -370,87 +351,33 @@ export function OnboardingFlow({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            {/* Passport upload */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-200 mb-1.5">
-                صورة جواز السفر (واضحة) *
-              </label>
-              <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-400/35 bg-[#071124]/70 p-4 cursor-pointer hover:border-[#10F5A6] transition min-h-[120px] text-center">
-                {uploadingPassport ? (
-                  <div className="flex items-center gap-2 text-xs text-[#10F5A6]">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>جاري رفع جواز السفر...</span>
-                  </div>
-                ) : passportUrl ? (
-                  <div className="space-y-1 text-[#10F5A6]">
-                    <FileCheck className="w-6 h-6 mx-auto" />
-                    <p className="text-xs font-bold">تم رفع صورة جواز السفر</p>
-                    <p className="text-[10px] text-slate-400">اضغط للاستبدال</p>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 text-slate-300">
-                    <Upload className="w-6 h-6 mx-auto text-sky-400" />
-                    <span className="text-xs font-semibold block">اختر صورة جواز السفر</span>
-                    <span className="text-[10px] text-slate-500">PNG / JPG / WEBP (حد 5MB)</span>
-                  </div>
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => handleUploadDoc('passport', e)}
-                  className="hidden"
-                />
-              </label>
+          {/* Tier & Limit Info Card */}
+          <div className="rounded-2xl bg-[#071124] border border-sky-400/25 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-white flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#10F5A6]" />
+                <span>ابدأ التداول فوراً بحد يومي {unverifiedLimitUsdt} USDT</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-[#10F5A6] text-[10px] font-bold">
+                بدون وثائق
+              </span>
             </div>
-
-            {/* Birth certificate upload */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-200 mb-1.5">
-                صورة شهادة الميلاد (واضحة) *
-              </label>
-              <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-400/35 bg-[#071124]/70 p-4 cursor-pointer hover:border-[#10F5A6] transition min-h-[120px] text-center">
-                {uploadingBirth ? (
-                  <div className="flex items-center gap-2 text-xs text-[#10F5A6]">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>جاري رفع شهادة الميلاد...</span>
-                  </div>
-                ) : birthCertUrl ? (
-                  <div className="space-y-1 text-[#10F5A6]">
-                    <FileCheck className="w-6 h-6 mx-auto" />
-                    <p className="text-xs font-bold">تم رفع صورة شهادة الميلاد</p>
-                    <p className="text-[10px] text-slate-400">اضغط للاستبدال</p>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 text-slate-300">
-                    <Upload className="w-6 h-6 mx-auto text-sky-400" />
-                    <span className="text-xs font-semibold block">اختر صورة شهادة الميلاد</span>
-                    <span className="text-[10px] text-slate-500">PNG / JPG / WEBP (حد 5MB)</span>
-                  </div>
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => handleUploadDoc('birth', e)}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#071124] border border-white/10 p-3 flex items-center gap-2 text-[11px] text-slate-300">
-            <CheckCircle2 className="w-4 h-4 text-[#10F5A6] shrink-0" />
-            <span>
-              سيتم فتح حسابك فوراً بعد إرسال البيانات، وسيراجع فريق الامتثال المستندات لتفعيل شارة التوثيق الكامل.
-            </span>
+            <p className="text-[11px] text-slate-300 leading-relaxed flex items-start gap-1.5">
+              <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <span>
+                يمكنك رفع جواز السفر وشهادة الميلاد اختيارياً في أي وقت لاحق من{' '}
+                <strong className="text-white">إعدادات الحساب</strong> لترقية حد التداول اليومي إلى{' '}
+                <strong className="text-[#10F5A6]">{verifiedLimitUsdt} USDT</strong>.
+              </span>
+            </p>
           </div>
 
           <button
             type="submit"
-            disabled={submittingKyc || uploadingPassport || uploadingBirth}
+            disabled={submittingProfile}
             className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0CD494] to-[#059669] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition shadow-lg"
           >
-            {submittingKyc ? (
+            {submittingProfile ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>جاري فتح الحساب...</span>

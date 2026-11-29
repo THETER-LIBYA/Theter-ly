@@ -243,18 +243,25 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'حساب الموظف غير موجود' }, { status: 404 });
   }
 
-  await db.revokeStaffSessions(id);
-  await db.deleteAdminStaff(id);
+  try {
+    await db.revokeStaffSessions(id);
+    await db.deleteAdminStaff(id);
 
-  await db.appendAuditLog({
-    actor_id: check.admin.actorId,
-    actor_role: check.admin.actorRole,
-    action: 'STAFF_DELETED',
-    target_type: 'admin_staff',
-    target_id: id,
-    details_json: { username: existing.username, role: existing.role },
-    ip_address: getClientIp(req),
-  });
+    await db.appendAuditLog({
+      actor_id: check.admin.actorId,
+      actor_role: check.admin.actorRole,
+      action: 'STAFF_DELETED',
+      target_type: 'admin_staff',
+      target_id: id,
+      details_json: { username: existing.username, role: existing.role },
+      ip_address: getClientIp(req),
+    });
 
-  return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'تعذر حذف حساب الموظف' },
+      { status: 500 }
+    );
+  }
 }

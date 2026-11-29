@@ -5,6 +5,7 @@ import { LoginClient } from '@/components/LoginClient';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getUserDailyLimitSummary } from '@/lib/limits';
 import { getOrRefreshRates } from '@/lib/prices';
 import { getOfficialSiteUrl, toOfficialAbsoluteUrl } from '@/lib/seo';
 import type { Order } from '@/lib/types';
@@ -70,25 +71,32 @@ export default async function HomePage() {
     );
   }
 
-  // 2. Authenticated but Legal Terms or Profile/KYC Documents not yet completed -> Onboarding Gate
+  // 2. Authenticated but Legal Terms or Basic Profile not yet completed -> Onboarding Gate
   if (!user.terms_accepted_at || !user.onboarding_completed) {
+    const rates = await db.getExchangeRates();
     return (
       <>
         <JsonLd data={schemaData} />
         <AppShell siteContent={gateSiteContent} user={user} hideBottomNav>
-          <OnboardingFlow user={user} appName={siteContent.app_name_ar} />
+          <OnboardingFlow
+            user={user}
+            appName={siteContent.app_name_ar}
+            unverifiedLimitUsdt={rates.unverified_daily_limit_usdt}
+            verifiedLimitUsdt={rates.verified_daily_limit_usdt}
+          />
         </AppShell>
       </>
     );
   }
 
   // 3. Authenticated & Onboarded -> Live Rates + User Dashboard
-  const [{ rates }, recentOrders, notifs] = await Promise.all([
+  const [{ rates }, userOrders, notifs] = await Promise.all([
     getOrRefreshRates(false),
-    db.listOrders({ userId: user.id, limit: 5 }) as Promise<Order[]>,
+    db.listOrders({ userId: user.id, limit: 200 }) as Promise<Order[]>,
     db.listUserNotifications(user.id, 50),
   ]);
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
+  const dailyLimit = getUserDailyLimitSummary(user, rates, userOrders);
 
   return (
     <>
@@ -97,8 +105,9 @@ export default async function HomePage() {
         initialRates={rates}
         siteContent={siteContent}
         user={user}
-        recentOrders={recentOrders}
+        recentOrders={userOrders.slice(0, 5)}
         unreadNotifications={unreadNotifications}
+        dailyLimit={dailyLimit}
       />
     </>
   );

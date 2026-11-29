@@ -48,9 +48,23 @@ export interface ExchangeRates {
   sell_enabled: boolean;
   min_order_usdt: number;
   max_order_usdt: number;
+  unverified_daily_limit_usdt: number;
+  verified_daily_limit_usdt: number;
   last_fetched_at: string;
   updated_by: string | null;
   updated_at: string;
+}
+
+export interface DailyLimitSummary {
+  isVerified: boolean;
+  isPendingKyc: boolean;
+  needsReverification: boolean;
+  dailyLimitUsdt: number;
+  unverifiedLimitUsdt: number;
+  verifiedLimitUsdt: number;
+  usedTodayUsdt: number;
+  remainingUsdt: number;
+  progressPercent: number;
 }
 
 export interface PaymentAccount {

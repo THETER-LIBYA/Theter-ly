@@ -50,6 +50,7 @@ export async function PATCH(req: NextRequest) {
   const body = (await req.json()) as {
     accept_terms?: boolean;
     complete_onboarding?: boolean;
+    submit_kyc?: boolean;
     reverify_kyc?: boolean;
     first_name?: string;
     last_name?: string;
@@ -67,7 +68,7 @@ export async function PATCH(req: NextRequest) {
     patch.terms_accepted_at = user.terms_accepted_at || new Date().toISOString();
   }
 
-  if (body.complete_onboarding || body.reverify_kyc) {
+  if (body.submit_kyc || body.reverify_kyc) {
     if (!user.terms_accepted_at && !body.accept_terms) {
       return NextResponse.json(
         { error: 'يجب الموافقة على الشروط والأحكام أولاً' },
@@ -87,7 +88,7 @@ export async function PATCH(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (cityArea.length < 3) {
+    if (cityArea.length < 2) {
       return NextResponse.json(
         { error: 'يرجى تحديد المدينة والمنطقة في ليبيا' },
         { status: 400 }
@@ -109,6 +110,37 @@ export async function PATCH(req: NextRequest) {
     patch.onboarding_completed = true;
     patch.kyc_status = user.kyc_status === 'verified' ? 'verified' : 'pending';
     patch.kyc_note = null;
+  } else if (body.complete_onboarding) {
+    if (!user.terms_accepted_at && !body.accept_terms) {
+      return NextResponse.json(
+        { error: 'يجب الموافقة على الشروط والأحكام أولاً' },
+        { status: 400 }
+      );
+    }
+
+    const firstName = (body.first_name ?? user.first_name ?? '').trim();
+    const lastName = (body.last_name ?? user.last_name ?? '').trim();
+    const cityArea = (body.city_area ?? user.city_area ?? '').trim();
+
+    if (firstName.length < 2 || lastName.length < 2) {
+      return NextResponse.json(
+        { error: 'يرجى إدخال الاسم واللقب بشكل صحيح' },
+        { status: 400 }
+      );
+    }
+    if (cityArea.length < 2) {
+      return NextResponse.json(
+        { error: 'يرجى تحديد المدينة والمنطقة في ليبيا' },
+        { status: 400 }
+      );
+    }
+
+    patch.first_name = firstName.slice(0, 60);
+    patch.last_name = lastName.slice(0, 60);
+    patch.full_name = `${patch.first_name} ${patch.last_name}`;
+    patch.city_area = cityArea.slice(0, 120);
+    patch.onboarding_completed = true;
+    patch.kyc_status = user.kyc_status === 'verified' ? 'verified' : user.kyc_status || 'unverified';
   } else {
     if (typeof body.first_name === 'string' && body.first_name.trim().length >= 2) {
       patch.first_name = body.first_name.trim().slice(0, 60);
@@ -116,7 +148,7 @@ export async function PATCH(req: NextRequest) {
     if (typeof body.last_name === 'string' && body.last_name.trim().length >= 2) {
       patch.last_name = body.last_name.trim().slice(0, 60);
     }
-    if (typeof body.city_area === 'string' && body.city_area.trim().length >= 3) {
+    if (typeof body.city_area === 'string' && body.city_area.trim().length >= 2) {
       patch.city_area = body.city_area.trim().slice(0, 120);
     }
     if (typeof body.full_name === 'string' && body.full_name.trim().length >= 3) {
@@ -135,12 +167,12 @@ export async function PATCH(req: NextRequest) {
 
   const updated = await db.updateUser(user.id, patch);
 
-  if (updated && (body.complete_onboarding || body.reverify_kyc || patch.kyc_status === 'pending')) {
+  if (updated && (body.submit_kyc || body.reverify_kyc || patch.kyc_status === 'pending')) {
     await notifyAllAdmins({
       fallbackTitle: body.reverify_kyc
         ? `إعادة رفع مستندات التوثيق — ${updated.full_name}`
-        : `مستخدم جديد أكمل التوثيق — ${updated.full_name}`,
-      fallbackBody: `${updated.full_name} (${updated.city_area || 'ليبيا'}) (+${updated.phone}) أرسل صورة جواز السفر وشهادة الميلاد للمراجعة.`,
+        : `طلب توثيق حساب جديد — ${updated.full_name}`,
+      fallbackBody: `${updated.full_name} (${updated.city_area || 'ليبيا'}) (+${updated.phone}) أرسل صورة جواز السفر وشهادة الميلاد لرفع الحد اليومي.`,
       actionUrl: '/admin?tab=users',
     });
   }

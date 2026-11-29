@@ -1,31 +1,39 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
+  BadgeCheck,
   Building2,
   Check,
   Copy,
   CreditCard,
+  Gauge,
   Loader2,
   ShieldCheck,
   Upload,
   Wallet,
 } from 'lucide-react';
-import type { ExchangeRates, PaymentAccount, User } from '@/lib/types';
+import type { DailyLimitSummary, ExchangeRates, PaymentAccount, User } from '@/lib/types';
 
 export function BuyOrderForm({
   rates,
   paymentAccounts,
   user,
+  dailyLimit,
 }: {
   rates: ExchangeRates;
   paymentAccounts: PaymentAccount[];
   user: User;
+  dailyLimit?: DailyLimitSummary;
 }) {
   const router = useRouter();
-  const [usdtAmount, setUsdtAmount] = useState('100');
+  const defaultAmount = dailyLimit
+    ? Math.max(rates.min_order_usdt, Math.min(100, Math.floor(dailyLimit.remainingUsdt) || rates.min_order_usdt))
+    : 100;
+  const [usdtAmount, setUsdtAmount] = useState(String(defaultAmount));
   const [selectedMethod, setSelectedMethod] = useState<'lypay' | 'onepay' | 'bank_transfer'>(
     paymentAccounts[0]?.method || 'lypay'
   );
@@ -58,6 +66,7 @@ export function BuyOrderForm({
 
   const numericUsdt = parseFloat(usdtAmount) || 0;
   const calculatedLyd = Math.round(numericUsdt * Number(rates.buy_rate) * 1000) / 1000;
+  const exceedsDailyLimit = dailyLimit ? numericUsdt > dailyLimit.remainingUsdt : false;
 
   const copyValue = async (key: string, val: string) => {
     await navigator.clipboard.writeText(val);
@@ -94,6 +103,14 @@ export function BuyOrderForm({
 
     if (!rates.buy_enabled) {
       setError('خدمة شراء USDT متوقفة مؤقتاً');
+      return;
+    }
+    if (dailyLimit && numericUsdt > dailyLimit.remainingUsdt) {
+      setError(
+        dailyLimit.isVerified
+          ? `تجاوزت الحد اليومي المتاح (${dailyLimit.remainingUsdt.toFixed(2)} USDT).`
+          : `تجاوزت الحد اليومي المتاح للحساب غير الموثق (${dailyLimit.remainingUsdt.toFixed(2)} USDT). يمكنك توثيق حسابك لرفع الحد إلى ${dailyLimit.verifiedLimitUsdt} USDT يومياً.`
+      );
       return;
     }
     if (!receiptUrl) {
@@ -148,6 +165,43 @@ export function BuyOrderForm({
         </div>
       </div>
 
+      {/* Daily Limit Summary Banner */}
+      {dailyLimit && (
+        <div className="tl-glass-card rounded-2xl p-4 space-y-2.5 border border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-white flex items-center gap-1.5">
+              <Gauge className="w-4 h-4 text-[#10F5A6]" />
+              <span>
+                {dailyLimit.isVerified ? 'الحد اليومي (حساب موثق)' : 'الحد اليومي (حساب غير موثق)'}
+              </span>
+            </span>
+            <span className="tabular-nums font-extrabold text-[#10F5A6]">
+              المتاح اليوم: {dailyLimit.remainingUsdt.toFixed(2)} / {dailyLimit.dailyLimitUsdt} USDT
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-[#071124] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#0CD494] to-[#0E8BFF]"
+              style={{ width: `${dailyLimit.progressPercent}%` }}
+            />
+          </div>
+          {!dailyLimit.isVerified && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+              <span>
+                وثّق حسابك لرفع الحد اليومي إلى {dailyLimit.verifiedLimitUsdt} USDT
+              </span>
+              <Link
+                href="/account?tab=settings&section=kyc"
+                className="inline-flex items-center gap-1 text-[#10F5A6] font-bold hover:underline"
+              >
+                <BadgeCheck className="w-3.5 h-3.5" />
+                <span>توثيق الحساب</span>
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
       {!rates.buy_enabled && (
         <div className="rounded-2xl bg-amber-500/15 border border-amber-400/40 p-4 text-xs text-amber-200 font-semibold">
           خدمة شراء USDT متوقفة مؤقتاً من قبل الإدارة.
@@ -177,16 +231,30 @@ export function BuyOrderForm({
                 type="number"
                 step="0.01"
                 min={rates.min_order_usdt}
-                max={rates.max_order_usdt}
+                max={
+                  dailyLimit
+                    ? Math.min(rates.max_order_usdt, dailyLimit.dailyLimitUsdt)
+                    : rates.max_order_usdt
+                }
                 required
                 dir="ltr"
                 value={usdtAmount}
                 onChange={(e) => setUsdtAmount(e.target.value)}
-                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3.5 py-3 text-lg font-extrabold text-[#10F5A6] tabular-nums focus:outline-none focus:border-[#10F5A6]"
+                className={`w-full rounded-xl bg-[#071124] border px-3.5 py-3 text-lg font-extrabold text-[#10F5A6] tabular-nums focus:outline-none ${
+                  exceedsDailyLimit
+                    ? 'border-rose-400 focus:border-rose-400'
+                    : 'border-white/15 focus:border-[#10F5A6]'
+                }`}
               />
               <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
-                الحد المسموح: {rates.min_order_usdt} – {rates.max_order_usdt} USDT
+                الحد المسموح للطلب: {rates.min_order_usdt} –{' '}
+                {dailyLimit ? Math.min(rates.max_order_usdt, dailyLimit.remainingUsdt) : rates.max_order_usdt} USDT
               </p>
+              {exceedsDailyLimit && dailyLimit && (
+                <p className="text-[11px] text-rose-300 font-bold mt-1">
+                  المبلغ يتجاوز الحد اليومي المتبقي ({dailyLimit.remainingUsdt.toFixed(2)} USDT)
+                </p>
+              )}
             </div>
 
             <div>

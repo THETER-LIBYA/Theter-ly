@@ -33,25 +33,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const saved = await db.savePlatformWallet({
-    id: body.id,
-    label: body.label.trim(),
-    address: body.address.trim(),
-    qr_code_url: body.qr_code_url ? sanitizeUrl(body.qr_code_url) || null : null,
-    is_active: body.is_active ?? false,
-  });
+  try {
+    const saved = await db.savePlatformWallet({
+      id: body.id,
+      label: body.label.trim(),
+      address: body.address.trim(),
+      qr_code_url: body.qr_code_url ? sanitizeUrl(body.qr_code_url) || null : null,
+      is_active: body.is_active ?? false,
+    });
 
-  await db.appendAuditLog({
-    actor_id: admin.actorId,
-    actor_role: admin.actorRole,
-    action: body.id ? 'WALLET_UPDATED' : 'WALLET_CREATED',
-    target_type: 'platform_wallet',
-    target_id: saved.id,
-    details_json: { label: saved.label, address: saved.address, is_active: saved.is_active },
-    ip_address: getClientIp(req),
-  });
+    await db.appendAuditLog({
+      actor_id: admin.actorId,
+      actor_role: admin.actorRole,
+      action: body.id ? 'WALLET_UPDATED' : 'WALLET_CREATED',
+      target_type: 'platform_wallet',
+      target_id: saved.id,
+      details_json: { label: saved.label, address: saved.address, is_active: saved.is_active },
+      ip_address: getClientIp(req),
+    });
 
-  return NextResponse.json({ ok: true, wallet: saved });
+    return NextResponse.json({ ok: true, wallet: saved });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'تعذر حفظ المحفظة' },
+      { status: 500 }
+    );
+  }
 }
 
 export async function DELETE(req: NextRequest) {
@@ -67,16 +74,23 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'معرف المحفظة مطلوب' }, { status: 400 });
   }
 
-  await db.deletePlatformWallet(id);
-  await db.appendAuditLog({
-    actor_id: admin.actorId,
-    actor_role: admin.actorRole,
-    action: 'WALLET_DELETED',
-    target_type: 'platform_wallet',
-    target_id: id,
-    details_json: {},
-    ip_address: getClientIp(req),
-  });
+  try {
+    await db.deletePlatformWallet(id);
+    await db.appendAuditLog({
+      actor_id: admin.actorId,
+      actor_role: admin.actorRole,
+      action: 'WALLET_DELETED',
+      target_type: 'platform_wallet',
+      target_id: id,
+      details_json: {},
+      ip_address: getClientIp(req),
+    });
 
-  return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'تعذر حذف المحفظة' },
+      { status: 500 }
+    );
+  }
 }
