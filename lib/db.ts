@@ -670,7 +670,12 @@ export const db = {
     const ids = new Set<string>([SUPER_ADMIN_ACTOR_ID]);
     const staffList = await this.listAdminStaff();
     for (const s of staffList) {
-      if (s.is_active && (s.permissions_json.includes('orders') || s.permissions_json.includes('support'))) {
+      if (
+        s.is_active &&
+        (s.permissions_json.includes('orders') ||
+          s.permissions_json.includes('support') ||
+          s.permissions_json.includes('users'))
+      ) {
         ids.add(s.id);
       }
     }
@@ -2058,6 +2063,33 @@ export const db = {
       return (data || []) as PushSubscriptionRecord[];
     }
     return readLocalStore().push_subscriptions.filter((p) => p.user_id === userId && p.is_active);
+  },
+
+  async getPushSubscriptionByEndpoint(endpoint: string): Promise<PushSubscriptionRecord | null> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('push_subscriptions')
+        .select('*')
+        .eq('endpoint', endpoint)
+        .maybeSingle();
+      return (data as PushSubscriptionRecord) || null;
+    }
+    return readLocalStore().push_subscriptions.find((p) => p.endpoint === endpoint) || null;
+  },
+
+  async listAdminPushSubscriptions(): Promise<PushSubscriptionRecord[]> {
+    const adminIds = await this.listNotifiableAdminIds();
+    if (adminIds.length === 0) return [];
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('push_subscriptions')
+        .select('*')
+        .in('user_id', adminIds)
+        .eq('is_active', true);
+      return (data || []) as PushSubscriptionRecord[];
+    }
+    const idSet = new Set(adminIds);
+    return readLocalStore().push_subscriptions.filter((p) => idSet.has(p.user_id) && p.is_active);
   },
 
   // --- Site Content & Branding ---

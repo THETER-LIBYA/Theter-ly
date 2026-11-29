@@ -1,4 +1,4 @@
-const SW_VERSION = 'zp-sw-v2.0.0';
+const SW_VERSION = 'zp-sw-v2.1.0';
 const STATIC_CACHE = `zarnixpay-static-${SW_VERSION}`;
 const STATIC_ASSETS = [
   '/offline',
@@ -129,8 +129,9 @@ self.addEventListener('push', (event) => {
         body: data.body,
         icon: safeIcon,
         badge: '/pwa-192x192.png',
-        tag: data.tag || `tl-notif-${Date.now()}`,
+        tag: data.tag || `zp-notif-${Date.now()}`,
         renotify: true,
+        requireInteraction: Boolean(data.requireInteraction),
         vibrate: [250, 100, 250],
         timestamp: Date.now(),
         silent: false,
@@ -163,16 +164,32 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || '/notifications';
+  const isAdminTarget = targetUrl.startsWith('/admin');
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          if ('navigate' in client) {
-            client.navigate(targetUrl).catch(() => undefined);
-          }
-          return client.focus();
+      const preferredClient = isAdminTarget
+        ? clientList.find((c) => {
+            try {
+              return new URL(c.url).pathname.startsWith('/admin');
+            } catch {
+              return false;
+            }
+          })
+        : clientList.find((c) => {
+            try {
+              return !new URL(c.url).pathname.startsWith('/admin');
+            } catch {
+              return true;
+            }
+          });
+
+      const targetClient = preferredClient || (!isAdminTarget ? clientList[0] : null);
+      if (targetClient && 'focus' in targetClient) {
+        if ('navigate' in targetClient) {
+          targetClient.navigate(targetUrl).catch(() => undefined);
         }
+        return targetClient.focus();
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);

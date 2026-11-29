@@ -102,7 +102,7 @@ export async function PATCH(
     fallbackBody: `قام العميل بتعديل بيانات الطلب #${order.order_number} وإعادته للمراجعة.`,
     orderId: order.id,
     actionUrl: `/admin?tab=orders&orderId=${order.id}`,
-  });
+  }).catch(() => undefined);
 
   return NextResponse.json({ ok: true, order: updated });
 }

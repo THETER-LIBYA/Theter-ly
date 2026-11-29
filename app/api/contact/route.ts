@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     fallbackTitle: `رسالة دعم فني جديدة: ${ticket.subject}`,
     fallbackBody: `من: ${ticket.name} (${ticket.phone}) — ${ticket.message.slice(0, 160)}`,
     actionUrl: '/admin?tab=support',
-  });
+  }).catch(() => undefined);
 
   return NextResponse.json({ ok: true, ticketId: ticket.id });
 }

@@ -176,16 +176,18 @@ export async function POST(req: NextRequest) {
     await notifyAllAdmins({
       templateKey: 'admin_new_order',
       fallbackTitle: `طلب شراء جديد #${order.order_number}`,
-      fallbackBody: `طلب شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر ${paymentMethod.toUpperCase()}.`,
+      fallbackBody: `طلب شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر ${paymentMethod.toUpperCase()} — العميل: ${user.full_name}.`,
       vars: {
         order_number: order.order_number,
         order_type: 'شراء USDT',
         usdt_amount: order.usdt_amount,
         lyd_amount: order.lyd_amount,
+        customer_name: user.full_name,
+        customer_phone: user.phone,
       },
       orderId: order.id,
       actionUrl: `/admin?tab=orders&orderId=${order.id}`,
-    });
+    }).catch(() => undefined);
 
     return NextResponse.json({ ok: true, order }, { status: 201 });
   } catch (err) {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { isVapidEnvConfigured } from '@/lib/push';
+import { isTelegramConfigured, isVapidEnvConfigured } from '@/lib/push';
 import { isResalaConfigured } from '@/lib/resala';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -25,12 +25,13 @@ export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'overview');
   if (!check.ok) return check.response;
 
-  const [users, orders, ledger, rates, auditLogs] = await Promise.all([
+  const [users, orders, ledger, rates, auditLogs, adminPushSubs] = await Promise.all([
     db.listUsers(),
     db.listOrders({ limit: 1000 }),
     db.listLedgerEntries(500),
     db.getExchangeRates(),
     db.listAuditLogs(20),
+    db.listAdminPushSubscriptions(),
   ]);
 
   const buyOrders = orders.filter((o) => o.type === 'buy');
@@ -144,6 +145,8 @@ export async function GET(req: NextRequest) {
       resalaConnected: isResalaConfigured(),
       vapidEnvConfigured: isVapidEnvConfigured(),
       adminPasscodeEnvConfigured: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      telegramConfigured: isTelegramConfigured(),
+      adminPushSubscriptionsCount: adminPushSubs.length,
     },
   });
 }

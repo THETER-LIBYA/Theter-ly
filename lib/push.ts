@@ -80,6 +80,89 @@ export function isVapidEnvConfigured(): boolean {
   );
 }
 
+export function isTelegramConfigured(): boolean {
+  return Boolean(
+    process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_ADMIN_CHAT_ID?.trim()
+  );
+}
+
+function escapeTelegramHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildAdminAbsoluteUrl(actionUrl?: string | null): string | null {
+  const base = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (!base || !/^https?:\/\//i.test(base) || base === 'MY_APP_URL') return null;
+  const path = actionUrl && actionUrl.startsWith('/') ? actionUrl : '/admin';
+  return `${base}${path}`;
+}
+
+export async function sendTelegramAdminAlert(params: {
+  title: string;
+  body: string;
+  actionUrl?: string | null;
+}): Promise<{ sentCount: number; error: string | null }> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const rawChats = process.env.TELEGRAM_ADMIN_CHAT_ID?.trim();
+  if (!token || !rawChats) {
+    return { sentCount: 0, error: null };
+  }
+
+  const chatIds = rawChats
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (chatIds.length === 0) {
+    return { sentCount: 0, error: null };
+  }
+
+  const fullUrl = buildAdminAbsoluteUrl(params.actionUrl);
+  const lines = [
+    `🔔 <b>${escapeTelegramHtml(params.title)}</b>`,
+    '',
+    escapeTelegramHtml(params.body),
+  ];
+  if (fullUrl) {
+    lines.push('', `🔗 <a href="${escapeTelegramHtml(fullUrl)}">فتح لوحة التحكم</a>`);
+  }
+  const text = lines.join('\n');
+
+  let sentCount = 0;
+  let lastError: string | null = null;
+
+  await Promise.allSettled(
+    chatIds.map(async (chatId) => {
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) {
+          sentCount += 1;
+        } else {
+          const errJson = (await res.json().catch(() => ({}))) as { description?: string };
+          lastError = errJson.description || `HTTP ${res.status}`;
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'telegram_request_failed';
+      }
+    })
+  );
+
+  return { sentCount, error: lastError };
+}
+
 function interpolate(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, key) =>
     vars[key] !== undefined ? String(vars[key]) : ''
@@ -93,6 +176,7 @@ async function deliverPushToUser(
     body: string;
     url: string;
     tag: string;
+    requireInteraction?: boolean;
   }
 ): Promise<{ sentCount: number; failedCount: number; activeSubscriptions: number; lastError: string | null }> {
   const subs = await db.listUserPushSubscriptions(userId);
@@ -115,6 +199,7 @@ async function deliverPushToUser(
     icon: iconUrl,
     badge: '/pwa-192x192.png',
     tag: payloadInput.tag,
+    requireInteraction: Boolean(payloadInput.requireInteraction),
   });
 
   let sentCount = 0;
@@ -170,6 +255,7 @@ export async function dispatchNotification(params: {
   orderId?: string | null;
   actionUrl?: string | null;
   forceDeliver?: boolean;
+  requireInteraction?: boolean;
 }): Promise<{
   inAppSent: boolean;
   pushSentCount: number;
@@ -214,6 +300,7 @@ export async function dispatchNotification(params: {
       body,
       url: params.actionUrl || '/notifications',
       tag: params.orderId ? `order-${params.orderId}` : `notif-${Date.now()}`,
+      requireInteraction: params.requireInteraction,
     });
     pushSentCount = delivery.sentCount;
     pushFailedCount = delivery.failedCount;
@@ -254,21 +341,117 @@ export async function notifyAllAdmins(params: {
   vars?: Record<string, string | number>;
   orderId?: string | null;
   actionUrl?: string | null;
-}) {
+}): Promise<{
+  adminCount: number;
+  pushSentCount: number;
+  pushFailedCount: number;
+  activeSubscriptions: number;
+  lastError: string | null;
+  telegramSentCount: number;
+  telegramError: string | null;
+}> {
   const adminIds = await db.listNotifiableAdminIds();
-  await Promise.all(
-    adminIds.map((adminId) =>
-      dispatchNotification({
-        userId: adminId,
-        templateKey: params.templateKey,
-        type: 'admin_alerts',
-        fallbackTitle: params.fallbackTitle,
-        fallbackBody: params.fallbackBody,
-        vars: params.vars,
-        orderId: params.orderId,
-        actionUrl: params.actionUrl || '/admin',
-        forceDeliver: true,
-      })
-    )
-  );
+  const actionUrl = params.actionUrl || '/admin';
+
+  // Resolve final interpolated title/body once for external channels like Telegram
+  let resolvedTitle = params.fallbackTitle;
+  let resolvedBody = params.fallbackBody;
+  let templateEnabled = true;
+
+  if (params.templateKey) {
+    const templates = await db.listNotificationTemplates().catch(() => []);
+    const tpl = templates.find((t) => t.key === params.templateKey);
+    if (tpl) {
+      templateEnabled = tpl.is_enabled;
+      if (tpl.is_enabled) {
+        resolvedTitle = interpolate(tpl.title_template, params.vars || {});
+        resolvedBody = interpolate(tpl.body_template, params.vars || {});
+      }
+    }
+  }
+
+  const [adminResults, telegramResult] = await Promise.all([
+    Promise.allSettled(
+      adminIds.map((adminId) =>
+        dispatchNotification({
+          userId: adminId,
+          templateKey: params.templateKey,
+          type: 'admin_alerts',
+          fallbackTitle: params.fallbackTitle,
+          fallbackBody: params.fallbackBody,
+          vars: params.vars,
+          orderId: params.orderId,
+          actionUrl,
+          forceDeliver: true,
+          requireInteraction: true,
+        })
+      )
+    ),
+    templateEnabled
+      ? sendTelegramAdminAlert({
+          title: resolvedTitle,
+          body: resolvedBody,
+          actionUrl,
+        })
+      : Promise.resolve({ sentCount: 0, error: null }),
+  ]);
+
+  let pushSentCount = 0;
+  let pushFailedCount = 0;
+  let activeSubscriptions = 0;
+  let lastError: string | null = null;
+
+  for (const res of adminResults) {
+    if (res.status === 'fulfilled') {
+      pushSentCount += res.value.pushSentCount;
+      pushFailedCount += res.value.pushFailedCount || 0;
+      activeSubscriptions += res.value.activeSubscriptions || 0;
+      if (!lastError && res.value.lastError) lastError = res.value.lastError;
+    } else if (!lastError) {
+      lastError = res.reason instanceof Error ? res.reason.message : 'dispatch_failed';
+    }
+  }
+
+  return {
+    adminCount: adminIds.length,
+    pushSentCount,
+    pushFailedCount,
+    activeSubscriptions,
+    lastError,
+    telegramSentCount: telegramResult.sentCount,
+    telegramError: telegramResult.error,
+  };
+}
+
+export async function sendAdminTestExternalNotification(actorId: string) {
+  const title = 'اختبار التنبيهات الخارجية — ZarnixPay';
+  const body = 'تم استلام هذا التنبيه الخارجي بنجاح! ستصلك تنبيهات فورية عند تسجيل مستخدم جديد أو وصول طلب دفع أو رسالة دعم.';
+  const actionUrl = '/admin';
+
+  const [pushRes, telegramRes] = await Promise.all([
+    dispatchNotification({
+      userId: actorId,
+      type: 'admin_alerts',
+      fallbackTitle: title,
+      fallbackBody: body,
+      actionUrl,
+      forceDeliver: true,
+      requireInteraction: true,
+    }),
+    sendTelegramAdminAlert({
+      title,
+      body,
+      actionUrl,
+    }),
+  ]);
+
+  return {
+    pushSentCount: pushRes.pushSentCount,
+    pushFailedCount: pushRes.pushFailedCount || 0,
+    activeSubscriptions: pushRes.activeSubscriptions || 0,
+    lastError: pushRes.lastError || null,
+    telegramConfigured: isTelegramConfigured(),
+    telegramSentCount: telegramRes.sentCount,
+    telegramError: telegramRes.error,
+  };
 }

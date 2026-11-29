@@ -174,7 +174,13 @@ export async function PATCH(req: NextRequest) {
         : `طلب توثيق حساب جديد — ${updated.full_name}`,
       fallbackBody: `${updated.full_name} (${updated.city_area || 'ليبيا'}) (+${updated.phone}) أرسل صورة جواز السفر وشهادة الميلاد لرفع الحد اليومي.`,
       actionUrl: '/admin?tab=users',
-    });
+    }).catch(() => undefined);
+  } else if (updated && body.complete_onboarding && !user.onboarding_completed) {
+    await notifyAllAdmins({
+      fallbackTitle: `عميل جديد أكمل التسجيل — ${updated.full_name}`,
+      fallbackBody: `العميل ${updated.full_name} من ${updated.city_area || 'ليبيا'} (+${updated.phone}) أتمّ بيانات حسابه وهو جاهز للتداول.`,
+      actionUrl: '/admin?tab=users',
+    }).catch(() => undefined);
   }
 
   return NextResponse.json({ ok: true, user: updated });

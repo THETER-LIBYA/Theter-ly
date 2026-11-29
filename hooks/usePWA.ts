@@ -41,10 +41,12 @@ function sameApplicationServerKey(
 
 export interface UsePWAOptions {
   userId?: string | null;
+  scope?: 'user' | 'admin';
 }
 
 export function usePWA(options?: UsePWAOptions) {
   const userId = options?.userId ?? null;
+  const scope: 'user' | 'admin' = options?.scope ?? 'user';
 
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -55,6 +57,7 @@ export function usePWA(options?: UsePWAOptions) {
   const [pushSupported, setPushSupported] = useState(false);
   const [pushPermission, setPushPermission] = useState<NotificationPermission>('default');
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [serverSubscribedCount, setServerSubscribedCount] = useState(0);
   const [syncingPush, setSyncingPush] = useState(false);
 
   const syncedKeyRef = useRef<string>('');
@@ -87,7 +90,7 @@ export function usePWA(options?: UsePWAOptions) {
         }
 
         if (sub && activeUserId) {
-          const syncKey = `${activeUserId}:${sub.endpoint}`;
+          const syncKey = `${scope}:${activeUserId}:${sub.endpoint}`;
           if (syncedKeyRef.current !== syncKey) {
             const json = sub.toJSON();
             if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
@@ -97,18 +100,59 @@ export function usePWA(options?: UsePWAOptions) {
                 body: JSON.stringify({
                   endpoint: json.endpoint,
                   keys: json.keys,
+                  scope,
+                  autoSync: true,
                 }),
               });
               if (saveRes.ok) {
-                syncedKeyRef.current = syncKey;
-                setIsPushSubscribed(true);
+                const saveData = (await saveRes.json().catch(() => ({}))) as {
+                  preservedAdminScope?: boolean;
+                };
+                if (saveData.preservedAdminScope && scope === 'user') {
+                  // Admin subscription is preserved for this shared browser; do not misreport user push
+                  setIsPushSubscribed(false);
+                } else {
+                  syncedKeyRef.current = syncKey;
+                  setIsPushSubscribed(true);
+                }
               } else {
                 setIsPushSubscribed(false);
               }
             }
-          } else {
-            setIsPushSubscribed(true);
           }
+
+          // Always confirm exact server-side registration count for this scope/endpoint
+          const checkRes = await fetch(
+            `/api/push/subscribe?scope=${scope}&endpoint=${encodeURIComponent(sub.endpoint)}`,
+            { cache: 'no-store' }
+          );
+          if (checkRes.ok) {
+            const checkData = (await checkRes.json()) as {
+              subscribedCount?: number;
+              adminTotalSubscriptions?: number;
+              currentDeviceRegistered?: boolean;
+            };
+            const count =
+              scope === 'admin'
+                ? checkData.adminTotalSubscriptions ?? checkData.subscribedCount ?? 0
+                : checkData.subscribedCount ?? 0;
+            setServerSubscribedCount(count);
+            setIsPushSubscribed(Boolean(checkData.currentDeviceRegistered));
+          }
+        } else if (activeUserId) {
+          const checkRes = await fetch(`/api/push/subscribe?scope=${scope}`, { cache: 'no-store' });
+          if (checkRes.ok) {
+            const checkData = (await checkRes.json()) as {
+              subscribedCount?: number;
+              adminTotalSubscriptions?: number;
+            };
+            setServerSubscribedCount(
+              scope === 'admin'
+                ? checkData.adminTotalSubscriptions ?? checkData.subscribedCount ?? 0
+                : checkData.subscribedCount ?? 0
+            );
+          }
+          setIsPushSubscribed(false);
         } else {
           setIsPushSubscribed(Boolean(sub && !activeUserId));
         }
@@ -116,7 +160,7 @@ export function usePWA(options?: UsePWAOptions) {
         // Ignore transient sync errors in restricted frames
       }
     },
-    []
+    [scope]
   );
 
   useEffect(() => {
@@ -219,7 +263,13 @@ export function usePWA(options?: UsePWAOptions) {
       const permission = await Notification.requestPermission();
       setPushPermission(permission);
       if (permission !== 'granted') {
-        return { ok: false, error: 'تم رفض صلاحية الإشعارات من إعدادات المتصفح' };
+        return {
+          ok: false,
+          error:
+            permission === 'denied'
+              ? 'صلاحية الإشعارات محظورة في المتصفح. افتح إعدادات الموقع في المتصفح واسمح بالإشعارات ثم أعد المحاولة.'
+              : 'لم يتم منح صلاحية الإشعارات من المتصفح.',
+        };
       }
 
       const reg = await navigator.serviceWorker.ready;
@@ -252,6 +302,8 @@ export function usePWA(options?: UsePWAOptions) {
         body: JSON.stringify({
           endpoint: json.endpoint,
           keys: json.keys,
+          scope,
+          autoSync: false,
         }),
       });
 
@@ -261,9 +313,10 @@ export function usePWA(options?: UsePWAOptions) {
       }
 
       if (userId && json.endpoint) {
-        syncedKeyRef.current = `${userId}:${json.endpoint}`;
+        syncedKeyRef.current = `${scope}:${userId}:${json.endpoint}`;
       }
       setIsPushSubscribed(true);
+      await syncSubscriptionForActor(reg, userId);
       return { ok: true };
     } catch (err) {
       return {
@@ -273,7 +326,7 @@ export function usePWA(options?: UsePWAOptions) {
     } finally {
       setSyncingPush(false);
     }
-  }, [pushSupported, userId]);
+  }, [pushSupported, userId, scope, syncSubscriptionForActor]);
 
   const unsubscribeFromPush = useCallback(async () => {
     const reg = swRegistration || (await navigator.serviceWorker.ready.catch(() => null));
@@ -285,12 +338,22 @@ export function usePWA(options?: UsePWAOptions) {
       await fetch('/api/push/subscribe', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint }),
+        body: JSON.stringify({ endpoint, scope }),
       });
     }
     syncedKeyRef.current = '';
     setIsPushSubscribed(false);
-  }, [swRegistration]);
+    if (reg) await syncSubscriptionForActor(reg, userId);
+  }, [swRegistration, scope, syncSubscriptionForActor, userId]);
+
+  const refreshPushStatus = useCallback(async () => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const reg = swRegistration || (await navigator.serviceWorker.ready.catch(() => null));
+    if (reg) {
+      syncedKeyRef.current = '';
+      await syncSubscriptionForActor(reg, userId);
+    }
+  }, [swRegistration, syncSubscriptionForActor, userId]);
 
   return {
     isInstallable: Boolean(deferredPrompt),
@@ -301,10 +364,12 @@ export function usePWA(options?: UsePWAOptions) {
     pushSupported,
     pushPermission,
     isPushSubscribed,
+    serverSubscribedCount,
     syncingPush,
     installApp,
     applyUpdate,
     subscribeToPush,
     unsubscribeFromPush,
+    refreshPushStatus,
   };
 }

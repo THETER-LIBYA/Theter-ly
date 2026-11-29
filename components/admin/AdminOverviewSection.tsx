@@ -64,6 +64,8 @@ export interface AdminOverviewData {
     resalaConnected: boolean;
     vapidEnvConfigured: boolean;
     adminPasscodeEnvConfigured: boolean;
+    telegramConfigured?: boolean;
+    adminPushSubscriptionsCount?: number;
   };
 }
 
@@ -648,6 +650,26 @@ export function AdminOverviewSection({
               label="رمز المدير العام البيئي"
               ok={overview.integrations.adminPasscodeEnvConfigured}
             />
+            <ServiceHealthRow
+              icon={Bell}
+              iconColor="text-emerald-400"
+              label={`أجهزة الإدارة المفعّلة (Web Push: ${overview.integrations.adminPushSubscriptionsCount ?? 0})`}
+              ok={(overview.integrations.adminPushSubscriptionsCount ?? 0) > 0}
+              statusText={
+                (overview.integrations.adminPushSubscriptionsCount ?? 0) > 0
+                  ? `${overview.integrations.adminPushSubscriptionsCount} جهاز متصل`
+                  : 'بانتظار التفعيل'
+              }
+            />
+            <ServiceHealthRow
+              icon={MessageSquare}
+              iconColor="text-sky-400"
+              label="تنبيهات تيليجرام الفورية (Telegram)"
+              ok={Boolean(overview.integrations.telegramConfigured)}
+              statusText={
+                overview.integrations.telegramConfigured ? 'جاهز ومتصل' : 'اختياري (عبر الخادم)'
+              }
+            />
           </div>
         </section>
 
@@ -886,11 +908,13 @@ function ServiceHealthRow({
   iconColor,
   label,
   ok,
+  statusText,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   iconColor: string;
   label: string;
   ok: boolean;
+  statusText?: string;
 }) {
   return (
     <div className="py-3 flex items-center justify-between gap-3 text-xs">
@@ -908,7 +932,7 @@ function ServiceHealthRow({
             ok ? 'bg-[#10F5A6] shadow-[0_0_8px_#10F5A6]' : 'bg-amber-400'
           }`}
         />
-        <span>{ok ? 'جاهز ومتصل' : 'غير مهيأ'}</span>
+        <span>{statusText || (ok ? 'جاهز ومتصل' : 'غير مهيأ')}</span>
       </span>
     </div>
   );

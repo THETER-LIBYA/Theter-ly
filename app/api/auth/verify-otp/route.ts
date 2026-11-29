@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { notifyAllAdmins } from '@/lib/push';
 import {
   checkRateLimit,
   getClientIp,
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
     await db.updateOtpSession(otpSession.id, { verified_at: new Date().toISOString() });
 
     let user = await db.getUserByPhone(phone);
+    const isNewUser = !user;
     if (!user) {
       user = await db.upsertUserByPhone(phone, {
         full_name: body.fullName?.trim() || 'عميل ZarnixPay',
@@ -104,6 +106,14 @@ export async function POST(req: NextRequest) {
       loginMethod: 'otp',
     });
     user = (await db.getUserById(user.id)) || user;
+
+    if (isNewUser) {
+      await notifyAllAdmins({
+        fallbackTitle: 'مستخدم جديد سجّل في ZarnixPay',
+        fallbackBody: `انضم عميل جديد برقم الهاتف +${user.phone} (${user.full_name}).`,
+        actionUrl: '/admin?tab=users',
+      }).catch(() => undefined);
+    }
 
     const res = NextResponse.json({
       ok: true,

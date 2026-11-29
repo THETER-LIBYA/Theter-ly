@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Bell,
+  BellRing,
+  CheckCheck,
   ClipboardList,
   Crown,
   Globe,
@@ -13,12 +16,18 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  Send,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
   Tag,
   User as UserIcon,
   Users,
+  Volume2,
+  VolumeX,
   Wallet,
+  X,
 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
 import { usePWA } from '@/hooks/usePWA';
@@ -52,6 +61,37 @@ import {
 
 type AdminTab = AdminPermission;
 
+function playAdminAlertChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.24);
+    });
+    setTimeout(() => {
+      void ctx.close().catch(() => undefined);
+    }, 700);
+  } catch {
+    // Ignore autoplay restriction before user interaction
+  }
+}
+
 export function AdminDashboard() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [actor, setActor] = useState<AuthenticatedAdminActor | null>(null);
@@ -80,12 +120,31 @@ export function AdminDashboard() {
   const [togglingField, setTogglingField] = useState<'buy_enabled' | 'sell_enabled' | null>(null);
   const [toggleFeedback, setToggleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Admin External Alerts & Inbox State
+  const [adminAlerts, setAdminAlerts] = useState<AppNotification[]>([]);
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
+  const [myAdminPushSubs, setMyAdminPushSubs] = useState(0);
+  const [totalAdminPushSubs, setTotalAdminPushSubs] = useState(0);
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
+  const [showInboxPopover, setShowInboxPopover] = useState(false);
+  const [showPushSettingsModal, setShowPushSettingsModal] = useState(false);
+  const [testingExternalPush, setTestingExternalPush] = useState(false);
+  const [testPushResult, setTestPushResult] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [liveToast, setLiveToast] = useState<{ title: string; body: string; actionUrl?: string | null } | null>(null);
+  const lastAlertIdRef = useRef<string | null>(null);
+
   const {
     pushSupported,
+    pushPermission,
+    isIOS,
+    isInstalled,
     isPushSubscribed,
+    serverSubscribedCount,
     syncingPush,
     subscribeToPush,
-  } = usePWA({ userId: actor?.actorId || null });
+    refreshPushStatus,
+  } = usePWA({ userId: actor?.actorId || null, scope: 'admin' });
 
   const loadPermittedAdminData = useCallback(async (currentActor: AuthenticatedAdminActor) => {
     const perms = new Set<AdminPermission>(currentActor.permissions);
@@ -205,11 +264,74 @@ export function AdminDashboard() {
         );
       }
 
+      tasks.push(
+        fetch('/api/admin/alerts', { cache: 'no-store' }).then(async (res) => {
+          if (res.ok) {
+            const al = (await res.json()) as {
+              alerts: AppNotification[];
+              unreadCount: number;
+              myPushSubscriptions: number;
+              totalAdminPushSubscriptions: number;
+              telegramConfigured: boolean;
+            };
+            setAdminAlerts(al.alerts || []);
+            setUnreadAlertsCount(al.unreadCount || 0);
+            setMyAdminPushSubs(al.myPushSubscriptions || 0);
+            setTotalAdminPushSubs(al.totalAdminPushSubscriptions || 0);
+            setTelegramConfigured(Boolean(al.telegramConfigured));
+            if (al.alerts?.[0]?.id) {
+              lastAlertIdRef.current = al.alerts[0].id;
+            }
+          }
+        })
+      );
+
       await Promise.all(tasks);
     } finally {
       setLoadingData(false);
     }
   }, []);
+
+  const refreshAlertsOnly = useCallback(async (triggerToastOnNew = true) => {
+    try {
+      const res = await fetch('/api/admin/alerts', { cache: 'no-store' });
+      if (!res.ok) return;
+      const al = (await res.json()) as {
+        alerts: AppNotification[];
+        unreadCount: number;
+        myPushSubscriptions: number;
+        totalAdminPushSubscriptions: number;
+        telegramConfigured: boolean;
+      };
+      const latest = al.alerts?.[0];
+      if (
+        triggerToastOnNew &&
+        latest &&
+        !latest.is_read &&
+        lastAlertIdRef.current &&
+        latest.id !== lastAlertIdRef.current
+      ) {
+        setLiveToast({
+          title: latest.title,
+          body: latest.body,
+          actionUrl: latest.action_url,
+        });
+        if (soundEnabled) {
+          playAdminAlertChime();
+        }
+      }
+      if (latest?.id) {
+        lastAlertIdRef.current = latest.id;
+      }
+      setAdminAlerts(al.alerts || []);
+      setUnreadAlertsCount(al.unreadCount || 0);
+      setMyAdminPushSubs(al.myPushSubscriptions || 0);
+      setTotalAdminPushSubs(al.totalAdminPushSubscriptions || 0);
+      setTelegramConfigured(Boolean(al.telegramConfigured));
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [soundEnabled]);
 
   const checkAccess = useCallback(async () => {
     try {
@@ -263,6 +385,70 @@ export function AdminDashboard() {
   useEffect(() => {
     void checkAccess();
   }, [checkAccess]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const saved = window.localStorage.getItem('zp_admin_sound_enabled');
+    if (saved === 'false') {
+      setSoundEnabled(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!actor?.actorId) return;
+
+    const timer = window.setInterval(() => {
+      void refreshAlertsOnly(true);
+    }, 20000);
+
+    let bc: BroadcastChannel | null = null;
+    const handlePushPayload = (notif?: { title?: string; body?: string; url?: string }) => {
+      if (notif?.url?.startsWith('/admin') || !notif?.url) {
+        if (notif?.title && notif?.body) {
+          setLiveToast({
+            title: notif.title,
+            body: notif.body,
+            actionUrl: notif.url || '/admin',
+          });
+          if (soundEnabled) {
+            playAdminAlertChime();
+          }
+        }
+        void refreshAlertsOnly(false);
+        void loadPermittedAdminData(actor);
+      }
+    };
+
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('tl-notifications');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'TL_PUSH_RECEIVED') {
+            handlePushPayload(event.data.notification);
+          }
+        };
+      }
+    } catch {
+      // Ignore BroadcastChannel unavailability
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'TL_PUSH_RECEIVED') {
+        handlePushPayload(event.data.notification);
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      window.clearInterval(timer);
+      if (bc) bc.close();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [actor, soundEnabled, refreshAlertsOnly, loadPermittedAdminData]);
 
   const handleLogout = async () => {
     await fetch('/api/auth/admin-access', { method: 'DELETE' });
@@ -394,8 +580,106 @@ export function AdminDashboard() {
     void loadPermittedAdminData(actor);
   };
 
+  const toggleSoundEnabled = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('zp_admin_sound_enabled', String(next));
+    }
+    if (next) {
+      playAdminAlertChime();
+    }
+  };
+
+  const markAdminAlertsRead = async (notificationId?: string) => {
+    await fetch('/api/admin/alerts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(notificationId ? { notificationId } : {}),
+    });
+    setAdminAlerts((prev) =>
+      prev.map((a) => (!notificationId || a.id === notificationId ? { ...a, is_read: true } : a))
+    );
+    setUnreadAlertsCount((prev) =>
+      notificationId ? Math.max(0, prev - 1) : 0
+    );
+  };
+
+  const navigateFromAlert = async (actionUrl?: string | null, notificationId?: string) => {
+    if (notificationId) {
+      await markAdminAlertsRead(notificationId).catch(() => undefined);
+    }
+    setShowInboxPopover(false);
+    setLiveToast(null);
+    if (!actionUrl) return;
+    try {
+      const parsed = new URL(actionUrl, window.location.origin);
+      const tab = parsed.searchParams.get('tab') as AdminTab | null;
+      const orderId = parsed.searchParams.get('orderId');
+      if (orderId) setInitialOrderId(orderId);
+      if (tab && actor.permissions.includes(tab)) {
+        setActiveTab(tab);
+      }
+      reloadCurrentActorData();
+    } catch {
+      // Ignore invalid url
+    }
+  };
+
+  const handleSendTestExternalAlert = async () => {
+    setTestingExternalPush(true);
+    setTestPushResult('');
+    try {
+      const res = await fetch('/api/admin/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = (await res.json()) as {
+        pushSentCount?: number;
+        pushFailedCount?: number;
+        activeSubscriptions?: number;
+        lastError?: string | null;
+        telegramConfigured?: boolean;
+        telegramSentCount?: number;
+        telegramError?: string | null;
+        error?: string;
+      };
+      if (!res.ok) {
+        setTestPushResult(data.error || 'تعذر إرسال التنبيه التجريبي.');
+        return;
+      }
+
+      const parts: string[] = [];
+      if ((data.activeSubscriptions || 0) === 0) {
+        parts.push('Web Push: لا يوجد جهاز إداري مشترك حالياً لحسابك (اضغط تفعيل هذا الجهاز أولاً)');
+      } else {
+        parts.push(
+          `Web Push: تم الإرسال إلى ${data.pushSentCount || 0} من أصل ${data.activeSubscriptions} جهاز${
+            data.lastError ? ` (ملاحظة: ${data.lastError})` : ''
+          }`
+        );
+      }
+
+      if (data.telegramConfigured) {
+        parts.push(
+          data.telegramSentCount
+            ? `Telegram: تم الإرسال بنجاح (${data.telegramSentCount})`
+            : `Telegram: تعذر الإرسال (${data.telegramError || 'تحقق من معرف المحادثة'})`
+        );
+      }
+      setTestPushResult(parts.join(' | '));
+      void refreshAlertsOnly(false);
+    } catch {
+      setTestPushResult('تعذر الاتصال بالخادم لإرسال الاختبار.');
+    } finally {
+      setTestingExternalPush(false);
+    }
+  };
+
   const buyEnabled = rates?.buy_enabled ?? overview?.rates?.buy_enabled ?? true;
   const sellEnabled = rates?.sell_enabled ?? overview?.rates?.sell_enabled ?? true;
+  const effectiveAdminDevicesCount = Math.max(totalAdminPushSubs, serverSubscribedCount, myAdminPushSubs);
+  const bellBadgeCount = unreadAlertsCount > 0 ? unreadAlertsCount : pendingOrdersBadge;
 
   return (
     <div className="min-h-dvh bg-[#040B1A] text-slate-100 relative overflow-x-hidden">
@@ -486,7 +770,7 @@ export function AdminDashboard() {
         {/* Main Workspace */}
         <div className="flex-1 min-w-0 space-y-4">
           {/* Top Bar */}
-          <header className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#0B1C42]/95 via-[#08132B] to-[#081226] border border-sky-400/20 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <header className="relative rounded-2xl bg-gradient-to-l from-[#0B1C42]/95 via-[#08132B] to-[#081226] border border-sky-400/20 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
             {/* Admin Identity (Right in RTL) */}
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-11 h-11 rounded-full bg-slate-800/90 border border-sky-400/30 flex items-center justify-center text-slate-200 shrink-0">
@@ -514,49 +798,165 @@ export function AdminDashboard() {
             </div>
 
             {/* Action Cluster (Left in RTL) */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Notification Bell */}
-              <button
-                type="button"
-                aria-label="الطلبات المعلقة"
-                onClick={() => {
-                  if (actor.permissions.includes('orders')) setActiveTab('orders');
-                }}
-                className="relative w-10 h-10 rounded-xl bg-[#0C1833] border border-white/10 hover:border-sky-400/40 flex items-center justify-center text-slate-200 transition cursor-pointer"
-              >
-                <Bell className="w-4 h-4" />
-                {pendingOrdersBadge > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow">
-                    {pendingOrdersBadge}
-                  </span>
-                )}
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Admin Notifications Inbox Bell */}
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="صندوق تنبيهات الإدارة"
+                  onClick={() => {
+                    setShowInboxPopover((prev) => !prev);
+                    setShowPushSettingsModal(false);
+                  }}
+                  className="relative w-10 h-10 rounded-xl bg-[#0C1833] border border-white/10 hover:border-sky-400/40 flex items-center justify-center text-slate-200 transition cursor-pointer"
+                >
+                  <Bell className="w-4 h-4" />
+                  {bellBadgeCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow">
+                      {bellBadgeCount}
+                    </span>
+                  )}
+                </button>
 
-              {/* Admin Push Pill */}
+                {showInboxPopover && (
+                  <div className="absolute left-0 top-12 z-50 w-80 sm:w-96 rounded-2xl bg-[#071124] border border-sky-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <BellRing className="w-4 h-4 text-[#10F5A6]" />
+                        <span className="text-xs font-extrabold text-white">
+                          تنبيهات الإدارة ({unreadAlertsCount} غير مقروء)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {unreadAlertsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void markAdminAlertsRead()}
+                            className="text-[11px] text-sky-300 hover:text-sky-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" />
+                            <span>قراءة الكل</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowInboxPopover(false)}
+                          className="text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto space-y-2">
+                      {adminAlerts.length === 0 ? (
+                        <p className="text-xs text-slate-400 text-center py-6">
+                          لا توجد تنبيهات إدارية مسجلة حتى الآن.
+                        </p>
+                      ) : (
+                        adminAlerts.slice(0, 20).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => void navigateFromAlert(item.action_url, item.id)}
+                            className={`w-full text-right rounded-xl p-2.5 border transition cursor-pointer ${
+                              item.is_read
+                                ? 'bg-[#0B1730]/60 border-white/5 text-slate-300'
+                                : 'bg-sky-500/10 border-sky-400/35 text-white'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-extrabold leading-snug">{item.title}</span>
+                              {!item.is_read && (
+                                <span className="w-2 h-2 rounded-full bg-[#10F5A6] shrink-0 mt-1" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-300 mt-1 line-clamp-2">{item.body}</p>
+                            <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1.5">
+                              <span>{formatTripoliDateTime(item.created_at)}</span>
+                              <span className="text-sky-300 font-bold">{item.push_status === 'delivered' ? 'Push ✓' : ''}</span>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Admin External Push Status + Controls */}
               {pushSupported && (
                 isPushSubscribed ? (
-                  <span className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-[#10F5A6]/35 text-xs text-[#10F5A6] font-bold inline-flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-[#10F5A6] shadow-[0_0_8px_#10F5A6]" />
-                    <span>تنبيهات الإدارة مفعّلة</span>
-                  </span>
-                ) : (
                   <button
                     type="button"
-                    disabled={syncingPush}
-                    onClick={async () => {
-                      setAdminPushNote('');
-                      const res = await subscribeToPush();
-                      setAdminPushNote(
-                        res.ok ? 'تم تفعيل تنبيهات الإدارة الخارجية بنجاح' : res.error || 'تعذر التفعيل'
-                      );
+                    onClick={() => {
+                      setShowPushSettingsModal(true);
+                      setShowInboxPopover(false);
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs text-sky-200 font-bold inline-flex items-center gap-1.5 hover:bg-sky-500/25 transition cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-[#10F5A6]/35 text-xs text-[#10F5A6] font-bold inline-flex items-center gap-2 hover:bg-emerald-500/20 transition cursor-pointer"
                   >
-                    <Bell className="w-3.5 h-3.5" />
-                    <span>تفعيل تنبيهات الإدارة</span>
+                    <span className="w-2 h-2 rounded-full bg-[#10F5A6] shadow-[0_0_8px_#10F5A6]" />
+                    <span>تنبيهات الإدارة مفعّلة ({effectiveAdminDevicesCount})</span>
+                    <SlidersHorizontal className="w-3.5 h-3.5 opacity-80" />
                   </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={syncingPush}
+                      onClick={async () => {
+                        setAdminPushNote('');
+                        const res = await subscribeToPush();
+                        setAdminPushNote(
+                          res.ok ? 'تم تفعيل تنبيهات الإدارة الخارجية لهذا الجهاز بنجاح' : res.error || 'تعذر التفعيل'
+                        );
+                        if (res.ok) void refreshAlertsOnly(false);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs text-sky-200 font-bold inline-flex items-center gap-1.5 hover:bg-sky-500/25 transition cursor-pointer"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>{syncingPush ? 'جاري التفعيل...' : 'تفعيل تنبيهات الإدارة'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="إعدادات واختبار التنبيهات الخارجية"
+                      onClick={() => {
+                        setShowPushSettingsModal(true);
+                        setShowInboxPopover(false);
+                      }}
+                      className="w-9 h-9 rounded-xl bg-[#0C1833] border border-white/10 hover:border-sky-400/40 flex items-center justify-center text-slate-300 cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                  </div>
                 )
               )}
+
+              {!pushSupported && (
+                <button
+                  type="button"
+                  onClick={() => setShowPushSettingsModal(true)}
+                  className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>إعدادات الإشعارات الخارجية</span>
+                </button>
+              )}
+
+              {/* Sound Toggle */}
+              <button
+                type="button"
+                aria-label={soundEnabled ? 'إيقاف الصوت' : 'تفعيل الصوت'}
+                title={soundEnabled ? 'التنبيه الصوتي مفعل' : 'التنبيه الصوتي متوقف'}
+                onClick={toggleSoundEnabled}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                  soundEnabled
+                    ? 'bg-[#0C1833] border-sky-400/30 text-sky-300'
+                    : 'bg-[#0C1833] border-white/10 text-slate-500'
+                }`}
+              >
+                {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              </button>
 
               {/* Refresh Button */}
               <button
@@ -584,6 +984,32 @@ export function AdminDashboard() {
               <p className="w-full text-[11px] text-[#10F5A6] font-semibold">{adminPushNote}</p>
             )}
           </header>
+
+          {/* Live Toast Banner for Real-time Incoming Admin Events */}
+          {liveToast && (
+            <div className="rounded-2xl bg-gradient-to-l from-sky-500/20 via-[#081734] to-[#071124] border border-[#10F5A6]/45 p-3.5 flex items-center justify-between gap-3 shadow-lg">
+              <button
+                type="button"
+                onClick={() => void navigateFromAlert(liveToast.actionUrl)}
+                className="flex items-start gap-3 text-right flex-1 min-w-0 cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#10F5A6]/15 border border-[#10F5A6]/40 flex items-center justify-center text-[#10F5A6] shrink-0">
+                  <BellRing className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white truncate">{liveToast.title}</p>
+                  <p className="text-[11px] text-slate-300 truncate mt-0.5">{liveToast.body}</p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveToast(null)}
+                className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Mobile Horizontal Nav */}
           <nav className="lg:hidden flex gap-2 overflow-x-auto pb-1">
@@ -753,6 +1179,121 @@ export function AdminDashboard() {
           )}
         </div>
       </div>
+
+      {/* External Admin Notifications Settings & Test Modal */}
+      {showPushSettingsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[#071124] border border-sky-400/35 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-5 h-5 text-[#10F5A6]" />
+                <h3 className="text-sm font-extrabold text-white">
+                  إعدادات واختبار تنبيهات الإدارة الخارجية
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPushSettingsModal(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="rounded-xl bg-[#0B1730] border border-white/10 p-3 flex items-center justify-between gap-2">
+                <span className="text-slate-300 font-bold">حالة هذا الجهاز (Web Push)</span>
+                <span className={`font-extrabold ${isPushSubscribed ? 'text-[#10F5A6]' : 'text-amber-300'}`}>
+                  {isPushSubscribed ? 'مفعّل ومسجّل في الخادم ✓' : 'غير مسجل كجهاز إداري'}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#0B1730] border border-white/10 p-3 flex items-center justify-between gap-2">
+                <span className="text-slate-300 font-bold">إجمالي أجهزة الإدارة المفعّلة</span>
+                <span className="font-extrabold text-sky-300 tabular-nums">
+                  {effectiveAdminDevicesCount} جهاز
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#0B1730] border border-white/10 p-3 flex items-center justify-between gap-2">
+                <span className="text-slate-300 font-bold">تنبيهات تيليجرام الفورية (Telegram Bot)</span>
+                <span className={`font-extrabold ${telegramConfigured ? 'text-[#10F5A6]' : 'text-slate-400'}`}>
+                  {telegramConfigured ? 'مفعّل ومتصل ✓' : 'اختياري (عبر متغيرات الخادم)'}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#0B1730] border border-white/10 p-3 flex items-center justify-between gap-2">
+                <span className="text-slate-300 font-bold">التنبيه الصوتي عند فتح لوحة التحكم</span>
+                <button
+                  type="button"
+                  onClick={toggleSoundEnabled}
+                  className={`px-3 py-1 rounded-lg font-extrabold cursor-pointer ${
+                    soundEnabled ? 'bg-emerald-500/20 text-[#10F5A6]' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {soundEnabled ? 'مفعّل' : 'متوقف'}
+                </button>
+              </div>
+            </div>
+
+            {isIOS && !isInstalled && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 p-3 text-[11px] text-amber-200 flex items-start gap-2 leading-relaxed">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <span>
+                  على أجهزة الآيفون (iOS)، لا تصل إشعارات الخلفية إلا بعد تثبيت التطبيق: اضغط زر المشاركة في Safari ثم <b>إضافة إلى الشاشة الرئيسية</b>، ثم افتح لوحة التحكم من الأيقونة واضغط تفعيل التنبيهات.
+                </span>
+              </div>
+            )}
+
+            {pushPermission === 'denied' && (
+              <div className="rounded-xl bg-rose-500/10 border border-rose-400/35 p-3 text-[11px] text-rose-200 flex items-start gap-2 leading-relaxed">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                <span>
+                  صلاحية الإشعارات محظورة حالياً في إعدادات المتصفح. اضغط على أيقونة القفل بجانب رابط الموقع ثم فعّل خيار <b>الإشعارات (Allow)</b> وأعد المحاولة.
+                </span>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 text-[11px] text-slate-300 leading-relaxed">
+              الأحداث التي ترسل إشعاراً خارجياً فورياً للإدارة: تسجيل مستخدم جديد، إكمال بيانات عميل، وصول طلب شراء أو بيع (دفع)، تحديث طلب معاد للمراجعة، رفع مستندات توثيق، ورسائل الدعم الفني.
+            </div>
+
+            {testPushResult && (
+              <div className="rounded-xl bg-sky-500/10 border border-sky-400/35 p-3 text-xs text-sky-200 font-bold leading-relaxed">
+                {testPushResult}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={syncingPush || !pushSupported}
+                onClick={async () => {
+                  const res = await subscribeToPush();
+                  await refreshPushStatus();
+                  await refreshAlertsOnly(false);
+                  setTestPushResult(
+                    res.ok ? 'تم ربط هذا الجهاز باستقبال تنبيهات الإدارة بنجاح ✓' : res.error || 'تعذر الربط'
+                  );
+                }}
+                className="px-4 py-2.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-xs font-extrabold text-sky-200 hover:bg-sky-500/30 disabled:opacity-50 cursor-pointer"
+              >
+                {syncingPush ? 'جاري المزامنة...' : isPushSubscribed ? 'إعادة مزامنة هذا الجهاز' : 'تفعيل هذا الجهاز الآن'}
+              </button>
+
+              <button
+                type="button"
+                disabled={testingExternalPush}
+                onClick={() => void handleSendTestExternalAlert()}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{testingExternalPush ? 'جاري الاختبار...' : 'إرسال تنبيه خارجي تجريبي'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

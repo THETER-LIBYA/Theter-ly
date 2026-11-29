@@ -172,16 +172,18 @@ export async function POST(req: NextRequest) {
     await notifyAllAdmins({
       templateKey: 'admin_new_order',
       fallbackTitle: `طلب بيع جديد #${order.order_number}`,
-      fallbackBody: `وصل طلب بيع ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر شبكة TRON.`,
+      fallbackBody: `وصل طلب بيع ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر شبكة TRON — العميل: ${user.full_name}.`,
       vars: {
         order_number: order.order_number,
         order_type: 'بيع USDT',
         usdt_amount: order.usdt_amount,
         lyd_amount: order.lyd_amount,
+        customer_name: user.full_name,
+        customer_phone: user.phone,
       },
       orderId: order.id,
       actionUrl: `/admin?tab=orders&orderId=${order.id}`,
-    });
+    }).catch(() => undefined);
 
     return NextResponse.json({ ok: true, order }, { status: 201 });
   } catch (err) {
