@@ -229,8 +229,9 @@ async function deliverPushToUser(
           'push_failed';
         lastError = statusCode ? `HTTP ${statusCode}: ${bodyText}` : String(bodyText);
 
-        // Deactivate expired, unsubscribed, or VAPID-key-mismatched endpoints
-        if (statusCode === 400 || statusCode === 401 || statusCode === 403 || statusCode === 404 || statusCode === 410) {
+        // Only deactivate permanently gone/unregistered push endpoints (404/410).
+        // Transient 400/401/403 responses must not wipe out active user subscriptions.
+        if (statusCode === 404 || statusCode === 410) {
           await db.deactivatePushSubscription(sub.endpoint);
         }
       }

@@ -390,7 +390,7 @@ export function AdminDashboard() {
     if (typeof window === 'undefined') return;
     const saved = window.localStorage.getItem('zp_admin_sound_enabled');
     if (saved === 'false') {
-      setSoundEnabled(false);
+      queueMicrotask(() => setSoundEnabled(false));
     }
   }, []);
 

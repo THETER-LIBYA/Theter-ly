@@ -1,4 +1,4 @@
-const SW_VERSION = 'zp-sw-v2.1.0';
+const SW_VERSION = 'zp-sw-v2.2.0';
 const STATIC_CACHE = `zarnixpay-static-${SW_VERSION}`;
 const STATIC_ASSETS = [
   '/offline',
@@ -195,5 +195,68 @@ self.addEventListener('notificationclick', (event) => {
         return self.clients.openWindow(targetUrl);
       }
     })
+  );
+});
+
+function swUrlBase64ToUint8Array(base64String) {
+  const cleaned = String(base64String || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\s+/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  const padding = '='.repeat((4 - (cleaned.length % 4)) % 4);
+  const base64 = (cleaned + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = self.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const previousEndpoint =
+          event.oldSubscription && event.oldSubscription.endpoint
+            ? event.oldSubscription.endpoint
+            : null;
+        let newSub = event.newSubscription || null;
+
+        if (!newSub) {
+          const keyRes = await fetch('/api/push/vapid-key', { cache: 'no-store' });
+          if (!keyRes.ok) return;
+          const keyData = await keyRes.json();
+          const appServerKey = swUrlBase64ToUint8Array(keyData && keyData.publicKey);
+          if (appServerKey.length !== 65 || appServerKey[0] !== 0x04) return;
+          newSub = await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey.buffer,
+          });
+        }
+
+        const json = newSub && typeof newSub.toJSON === 'function' ? newSub.toJSON() : null;
+        if (!json || !json.endpoint || !json.keys || !json.keys.p256dh || !json.keys.auth) return;
+
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            endpoint: json.endpoint,
+            previousEndpoint,
+            keys: json.keys,
+            scope: 'auto',
+            autoSync: true,
+          }),
+        });
+      } catch {
+        // Foreground visibility/focus sync will recover when the app reopens
+      }
+    })()
   );
 });

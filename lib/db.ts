@@ -64,6 +64,16 @@ function defaultAdminRoles(): AdminRoleDefinition[] {
   }));
 }
 
+type LinkedAdminPushEntry = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+};
+
+type LinkedAdminPushMap = Record<string, LinkedAdminPushEntry[]>;
+
 interface LocalStore {
   users: User[];
   otp_sessions: OtpSession[];
@@ -90,6 +100,7 @@ interface LocalStore {
   webauthn_challenges?: WebAuthnChallenge[];
   admin_credential_hash: string | null;
   vapid_keys: { publicKey: string; privateKey: string } | null;
+  linked_admin_push?: LinkedAdminPushMap;
 }
 
 const DATA_DIR = getWritableDataDir();
@@ -501,6 +512,7 @@ function createInitialStore(): LocalStore {
     webauthn_challenges: [],
     admin_credential_hash: null,
     vapid_keys: null,
+    linked_admin_push: {},
   };
 }
 
@@ -630,6 +642,49 @@ export const db = {
     }
     const store = readLocalStore();
     store.vapid_keys = keys;
+    writeLocalStore(store);
+  },
+
+  async getLinkedAdminPushMap(): Promise<LinkedAdminPushMap> {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      const raw = pages.__linked_admin_push;
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        return raw as LinkedAdminPushMap;
+      }
+      return {};
+    }
+    return readLocalStore().linked_admin_push || {};
+  },
+
+  async saveLinkedAdminPushMap(map: LinkedAdminPushMap): Promise<void> {
+    if (isSupabaseConfigured()) {
+      await this.getSiteContent();
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = {
+        ...DEFAULT_PUBLIC_PAGES,
+        ...((data?.public_pages_json || {}) as Record<string, unknown>),
+        __linked_admin_push: map,
+      };
+      await sb
+        .from('site_content')
+        .update({ public_pages_json: pages, updated_at: new Date().toISOString() })
+        .eq('id', 'default');
+      return;
+    }
+    const store = readLocalStore();
+    store.linked_admin_push = map;
     writeLocalStore(store);
   },
 
@@ -2018,51 +2073,342 @@ export const db = {
   },
 
   async savePushSubscription(sub: Omit<PushSubscriptionRecord, 'id' | 'created_at' | 'is_active'>): Promise<PushSubscriptionRecord> {
-    const record: PushSubscriptionRecord = {
-      ...sub,
-      id: crypto.randomUUID(),
-      is_active: true,
-      created_at: new Date().toISOString(),
+    const now = new Date().toISOString();
+    const adminIds = await this.listNotifiableAdminIds();
+    const adminSet = new Set(adminIds);
+    const isIncomingAdmin = adminSet.has(sub.user_id);
+    const existing = await this.getPushSubscriptionByEndpoint(sub.endpoint);
+    const linkedMap = await this.getLinkedAdminPushMap();
+    let linkedChanged = false;
+
+    const upsertRow = async (
+      rowInput: Omit<PushSubscriptionRecord, 'id' | 'created_at' | 'is_active'>
+    ): Promise<PushSubscriptionRecord> => {
+      const record: PushSubscriptionRecord = {
+        ...rowInput,
+        id: crypto.randomUUID(),
+        is_active: true,
+        created_at: now,
+      };
+      if (isSupabaseConfigured()) {
+        const { data, error } = await getSupabaseAdmin()!
+          .from('push_subscriptions')
+          .upsert(record, { onConflict: 'endpoint' })
+          .select()
+          .single();
+        if (error) throw new Error(error.message);
+        return data as PushSubscriptionRecord;
+      }
+      const store = readLocalStore();
+      const idx = store.push_subscriptions.findIndex((p) => p.endpoint === rowInput.endpoint);
+      if (idx === -1) store.push_subscriptions.push(record);
+      else store.push_subscriptions[idx] = { ...store.push_subscriptions[idx], ...record, is_active: true };
+      writeLocalStore(store);
+      return record;
     };
-    if (isSupabaseConfigured()) {
-      const { data, error } = await getSupabaseAdmin()!
-        .from('push_subscriptions')
-        .upsert(record, { onConflict: 'endpoint' })
-        .select()
-        .single();
-      if (error) throw new Error(error.message);
-      return data as PushSubscriptionRecord;
+
+    for (const [adminId, entries] of Object.entries(linkedMap)) {
+      if (!Array.isArray(entries)) continue;
+      let modified = false;
+      const updatedEntries = entries.map((e) => {
+        if (e.endpoint === sub.endpoint && (e.p256dh !== sub.p256dh || e.auth !== sub.auth)) {
+          modified = true;
+          return {
+            ...e,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+            user_agent: sub.user_agent ?? e.user_agent,
+          };
+        }
+        return e;
+      });
+      if (modified) {
+        linkedMap[adminId] = updatedEntries;
+        linkedChanged = true;
+      }
     }
-    const store = readLocalStore();
-    const idx = store.push_subscriptions.findIndex((p) => p.endpoint === sub.endpoint);
-    if (idx === -1) store.push_subscriptions.push(record);
-    else store.push_subscriptions[idx] = { ...store.push_subscriptions[idx], ...record, is_active: true };
-    writeLocalStore(store);
-    return record;
+
+    if (isIncomingAdmin) {
+      if (existing && existing.is_active && !adminSet.has(existing.user_id)) {
+        if (existing.p256dh !== sub.p256dh || existing.auth !== sub.auth) {
+          await upsertRow({
+            user_id: existing.user_id,
+            endpoint: sub.endpoint,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+            user_agent: sub.user_agent ?? existing.user_agent,
+          });
+        }
+        const currentAdminList = Array.isArray(linkedMap[sub.user_id]) ? linkedMap[sub.user_id] : [];
+        linkedMap[sub.user_id] = [
+          ...currentAdminList.filter((e) => e.endpoint !== sub.endpoint),
+          {
+            endpoint: sub.endpoint,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+            user_agent: sub.user_agent ?? null,
+            created_at: now,
+          },
+        ];
+        await this.saveLinkedAdminPushMap(linkedMap);
+        return {
+          id: existing.id,
+          user_id: sub.user_id,
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+          user_agent: sub.user_agent ?? null,
+          is_active: true,
+          created_at: now,
+        };
+      }
+
+      if (existing && existing.is_active && adminSet.has(existing.user_id) && existing.user_id !== sub.user_id) {
+        const otherList = Array.isArray(linkedMap[existing.user_id]) ? linkedMap[existing.user_id] : [];
+        linkedMap[existing.user_id] = [
+          ...otherList.filter((e) => e.endpoint !== sub.endpoint),
+          {
+            endpoint: sub.endpoint,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+            user_agent: sub.user_agent ?? existing.user_agent,
+            created_at: existing.created_at || now,
+          },
+        ];
+        linkedChanged = true;
+      }
+
+      if (Array.isArray(linkedMap[sub.user_id]) && linkedMap[sub.user_id].some((e) => e.endpoint === sub.endpoint)) {
+        const filtered = linkedMap[sub.user_id].filter((e) => e.endpoint !== sub.endpoint);
+        if (filtered.length > 0) linkedMap[sub.user_id] = filtered;
+        else delete linkedMap[sub.user_id];
+        linkedChanged = true;
+      }
+
+      if (linkedChanged) {
+        await this.saveLinkedAdminPushMap(linkedMap);
+      }
+      return upsertRow(sub);
+    }
+
+    if (existing && existing.is_active && adminSet.has(existing.user_id)) {
+      const existingAdminList = Array.isArray(linkedMap[existing.user_id]) ? linkedMap[existing.user_id] : [];
+      linkedMap[existing.user_id] = [
+        ...existingAdminList.filter((e) => e.endpoint !== sub.endpoint),
+        {
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+          user_agent: sub.user_agent ?? existing.user_agent,
+          created_at: existing.created_at || now,
+        },
+      ];
+      linkedChanged = true;
+    }
+
+    if (linkedChanged) {
+      await this.saveLinkedAdminPushMap(linkedMap);
+    }
+    return upsertRow(sub);
   },
 
-  async deactivatePushSubscription(endpoint: string): Promise<void> {
-    if (isSupabaseConfigured()) {
-      await getSupabaseAdmin()!.from('push_subscriptions').update({ is_active: false }).eq('endpoint', endpoint);
-      return;
+  async migratePushSubscriptionEndpoint(
+    previousEndpoint: string,
+    nextSub: { endpoint: string; p256dh: string; auth: string; user_agent?: string | null }
+  ): Promise<void> {
+    if (!previousEndpoint || previousEndpoint === nextSub.endpoint) return;
+    const now = new Date().toISOString();
+    const existingPrev = await this.getPushSubscriptionByEndpoint(previousEndpoint);
+    const linkedMap = await this.getLinkedAdminPushMap();
+    let linkedChanged = false;
+
+    for (const [adminId, entries] of Object.entries(linkedMap)) {
+      if (!Array.isArray(entries)) continue;
+      if (entries.some((e) => e.endpoint === previousEndpoint)) {
+        linkedMap[adminId] = [
+          ...entries.filter((e) => e.endpoint !== previousEndpoint && e.endpoint !== nextSub.endpoint),
+          {
+            endpoint: nextSub.endpoint,
+            p256dh: nextSub.p256dh,
+            auth: nextSub.auth,
+            user_agent: nextSub.user_agent ?? null,
+            created_at: now,
+          },
+        ];
+        linkedChanged = true;
+      }
     }
-    const store = readLocalStore();
-    store.push_subscriptions = store.push_subscriptions.map((p) =>
-      p.endpoint === endpoint ? { ...p, is_active: false } : p
+
+    if (linkedChanged) {
+      await this.saveLinkedAdminPushMap(linkedMap);
+    }
+
+    if (existingPrev && existingPrev.is_active) {
+      await this.savePushSubscription({
+        user_id: existingPrev.user_id,
+        endpoint: nextSub.endpoint,
+        p256dh: nextSub.p256dh,
+        auth: nextSub.auth,
+        user_agent: nextSub.user_agent ?? existingPrev.user_agent,
+      });
+
+      if (isSupabaseConfigured()) {
+        await getSupabaseAdmin()!
+          .from('push_subscriptions')
+          .update({ is_active: false })
+          .eq('endpoint', previousEndpoint);
+      } else {
+        const store = readLocalStore();
+        store.push_subscriptions = store.push_subscriptions.map((p) =>
+          p.endpoint === previousEndpoint ? { ...p, is_active: false } : p
+        );
+        writeLocalStore(store);
+      }
+    }
+  },
+
+  async deactivatePushSubscription(endpoint: string, actorId?: string): Promise<{ hasOtherBindings: boolean }> {
+    const linkedMap = await this.getLinkedAdminPushMap();
+    let linkedChanged = false;
+
+    if (!actorId) {
+      for (const [adminId, entries] of Object.entries(linkedMap)) {
+        if (!Array.isArray(entries)) continue;
+        const nextEntries = entries.filter((e) => e.endpoint !== endpoint);
+        if (nextEntries.length !== entries.length) {
+          if (nextEntries.length > 0) linkedMap[adminId] = nextEntries;
+          else delete linkedMap[adminId];
+          linkedChanged = true;
+        }
+      }
+      if (linkedChanged) {
+        await this.saveLinkedAdminPushMap(linkedMap);
+      }
+      if (isSupabaseConfigured()) {
+        await getSupabaseAdmin()!.from('push_subscriptions').update({ is_active: false }).eq('endpoint', endpoint);
+        return { hasOtherBindings: false };
+      }
+      const store = readLocalStore();
+      store.push_subscriptions = store.push_subscriptions.map((p) =>
+        p.endpoint === endpoint ? { ...p, is_active: false } : p
+      );
+      writeLocalStore(store);
+      return { hasOtherBindings: false };
+    }
+
+    if (Array.isArray(linkedMap[actorId])) {
+      const nextEntries = linkedMap[actorId].filter((e) => e.endpoint !== endpoint);
+      if (nextEntries.length !== linkedMap[actorId].length) {
+        if (nextEntries.length > 0) linkedMap[actorId] = nextEntries;
+        else delete linkedMap[actorId];
+        linkedChanged = true;
+      }
+    }
+
+    const existing = await this.getPushSubscriptionByEndpoint(endpoint);
+    const remainingLinkedAdmins = Object.entries(linkedMap).filter(
+      ([adminId, entries]) => adminId !== actorId && Array.isArray(entries) && entries.some((e) => e.endpoint === endpoint)
     );
-    writeLocalStore(store);
+
+    let hasOtherBindings = remainingLinkedAdmins.length > 0;
+
+    if (existing && existing.is_active) {
+      if (existing.user_id === actorId) {
+        if (remainingLinkedAdmins.length > 0) {
+          const [promotedAdminId, promotedEntries] = remainingLinkedAdmins[0];
+          const promotedEntry = promotedEntries.find((e) => e.endpoint === endpoint);
+          const nextPromotedList = promotedEntries.filter((e) => e.endpoint !== endpoint);
+          if (nextPromotedList.length > 0) linkedMap[promotedAdminId] = nextPromotedList;
+          else delete linkedMap[promotedAdminId];
+          linkedChanged = true;
+
+          if (promotedEntry) {
+            if (isSupabaseConfigured()) {
+              await getSupabaseAdmin()!
+                .from('push_subscriptions')
+                .update({
+                  user_id: promotedAdminId,
+                  p256dh: promotedEntry.p256dh,
+                  auth: promotedEntry.auth,
+                  user_agent: promotedEntry.user_agent,
+                  is_active: true,
+                })
+                .eq('endpoint', endpoint);
+            } else {
+              const store = readLocalStore();
+              store.push_subscriptions = store.push_subscriptions.map((p) =>
+                p.endpoint === endpoint
+                  ? {
+                      ...p,
+                      user_id: promotedAdminId,
+                      p256dh: promotedEntry.p256dh,
+                      auth: promotedEntry.auth,
+                      user_agent: promotedEntry.user_agent,
+                      is_active: true,
+                    }
+                  : p
+              );
+              writeLocalStore(store);
+            }
+          }
+          hasOtherBindings = true;
+        } else {
+          if (isSupabaseConfigured()) {
+            await getSupabaseAdmin()!.from('push_subscriptions').update({ is_active: false }).eq('endpoint', endpoint);
+          } else {
+            const store = readLocalStore();
+            store.push_subscriptions = store.push_subscriptions.map((p) =>
+              p.endpoint === endpoint ? { ...p, is_active: false } : p
+            );
+            writeLocalStore(store);
+          }
+          hasOtherBindings = false;
+        }
+      } else {
+        hasOtherBindings = true;
+      }
+    }
+
+    if (linkedChanged) {
+      await this.saveLinkedAdminPushMap(linkedMap);
+    }
+    return { hasOtherBindings };
   },
 
   async listUserPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]> {
+    let direct: PushSubscriptionRecord[] = [];
     if (isSupabaseConfigured()) {
       const { data } = await getSupabaseAdmin()!
         .from('push_subscriptions')
         .select('*')
         .eq('user_id', userId)
         .eq('is_active', true);
-      return (data || []) as PushSubscriptionRecord[];
+      direct = (data || []) as PushSubscriptionRecord[];
+    } else {
+      direct = readLocalStore().push_subscriptions.filter((p) => p.user_id === userId && p.is_active);
     }
-    return readLocalStore().push_subscriptions.filter((p) => p.user_id === userId && p.is_active);
+
+    const linkedMap = await this.getLinkedAdminPushMap();
+    const linked = Array.isArray(linkedMap[userId]) ? linkedMap[userId] : [];
+    if (linked.length === 0) return direct;
+
+    const seenEndpoints = new Set(direct.map((s) => s.endpoint));
+    const merged = [...direct];
+    for (const entry of linked) {
+      if (!entry.endpoint || seenEndpoints.has(entry.endpoint)) continue;
+      seenEndpoints.add(entry.endpoint);
+      merged.push({
+        id: `linked:${userId}:${entry.endpoint.slice(-16)}`,
+        user_id: userId,
+        endpoint: entry.endpoint,
+        p256dh: entry.p256dh,
+        auth: entry.auth,
+        user_agent: entry.user_agent ?? null,
+        is_active: true,
+        created_at: entry.created_at,
+      });
+    }
+    return merged;
   },
 
   async getPushSubscriptionByEndpoint(endpoint: string): Promise<PushSubscriptionRecord | null> {
@@ -2080,16 +2426,43 @@ export const db = {
   async listAdminPushSubscriptions(): Promise<PushSubscriptionRecord[]> {
     const adminIds = await this.listNotifiableAdminIds();
     if (adminIds.length === 0) return [];
+    const idSet = new Set(adminIds);
+
+    let direct: PushSubscriptionRecord[] = [];
     if (isSupabaseConfigured()) {
       const { data } = await getSupabaseAdmin()!
         .from('push_subscriptions')
         .select('*')
         .in('user_id', adminIds)
         .eq('is_active', true);
-      return (data || []) as PushSubscriptionRecord[];
+      direct = (data || []) as PushSubscriptionRecord[];
+    } else {
+      direct = readLocalStore().push_subscriptions.filter((p) => idSet.has(p.user_id) && p.is_active);
     }
-    const idSet = new Set(adminIds);
-    return readLocalStore().push_subscriptions.filter((p) => idSet.has(p.user_id) && p.is_active);
+
+    const linkedMap = await this.getLinkedAdminPushMap();
+    const seen = new Set(direct.map((s) => `${s.user_id}:${s.endpoint}`));
+    const merged = [...direct];
+
+    for (const adminId of adminIds) {
+      const entries = Array.isArray(linkedMap[adminId]) ? linkedMap[adminId] : [];
+      for (const entry of entries) {
+        const dedupKey = `${adminId}:${entry.endpoint}`;
+        if (!entry.endpoint || seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        merged.push({
+          id: `linked:${adminId}:${entry.endpoint.slice(-16)}`,
+          user_id: adminId,
+          endpoint: entry.endpoint,
+          p256dh: entry.p256dh,
+          auth: entry.auth,
+          user_agent: entry.user_agent ?? null,
+          is_active: true,
+          created_at: entry.created_at,
+        });
+      }
+    }
+    return merged;
   },
 
   // --- Site Content & Branding ---

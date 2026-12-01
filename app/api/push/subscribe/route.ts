@@ -62,10 +62,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'طلب غير مصرح به' }, { status: 403 });
   }
 
-  const body = (await req.json()) as {
+  const body = (await req.json().catch(() => ({}))) as {
     endpoint?: string;
+    previousEndpoint?: string;
     keys?: { p256dh?: string; auth?: string };
-    scope?: 'admin' | 'user';
+    scope?: 'admin' | 'user' | 'auto';
     autoSync?: boolean;
   };
 
@@ -77,34 +78,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'يرجى تسجيل الدخول لتفعيل الإشعارات الفورية' }, { status: 401 });
   }
 
-  if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const p256dh = typeof body.keys?.p256dh === 'string' ? body.keys.p256dh.trim() : '';
+  const auth = typeof body.keys?.auth === 'string' ? body.keys.auth.trim() : '';
+
+  if (!endpoint || !endpoint.startsWith('https://') || !p256dh || !auth) {
     return NextResponse.json({ error: 'بيانات الاشتراك غير مكتملة' }, { status: 400 });
   }
 
-  // If a browser is already registered as an Admin push receiver on this endpoint,
-  // don't let background customer-page autoSync hijack its user_id away from the admin actor.
-  if (scope !== 'admin' && body.autoSync) {
-    const [existing, adminIds, adminAuth] = await Promise.all([
-      db.getPushSubscriptionByEndpoint(body.endpoint),
-      db.listNotifiableAdminIds(),
-      isAdminAuthenticated(req),
-    ]);
-    if (
-      existing &&
-      existing.is_active &&
-      adminIds.includes(existing.user_id) &&
-      adminAuth.authorized
-    ) {
-      return NextResponse.json({ ok: true, preservedAdminScope: true });
-    }
+  const userAgent = req.headers.get('user-agent') || null;
+  const previousEndpoint =
+    typeof body.previousEndpoint === 'string' && body.previousEndpoint.trim().startsWith('https://')
+      ? body.previousEndpoint.trim()
+      : '';
+
+  if (previousEndpoint && previousEndpoint !== endpoint) {
+    await db.migratePushSubscriptionEndpoint(previousEndpoint, {
+      endpoint,
+      p256dh,
+      auth,
+      user_agent: userAgent,
+    });
   }
 
   await db.savePushSubscription({
     user_id: actorId,
-    endpoint: body.endpoint,
-    p256dh: body.keys.p256dh,
-    auth: body.keys.auth,
-    user_agent: req.headers.get('user-agent') || null,
+    endpoint,
+    p256dh,
+    auth,
+    user_agent: userAgent,
   });
 
   await db.upsertUserNotificationPreferences(actorId, { web_push_enabled: true });
@@ -119,7 +121,7 @@ export async function DELETE(req: NextRequest) {
 
   const body = (await req.json().catch(() => ({}))) as {
     endpoint?: string;
-    scope?: 'admin' | 'user';
+    scope?: 'admin' | 'user' | 'auto';
   };
   const scope: 'admin' | 'user' | 'auto' =
     body.scope === 'admin' ? 'admin' : body.scope === 'user' ? 'user' : 'auto';
@@ -129,9 +131,12 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'غير مصرح' }, { status: 401 });
   }
 
-  if (body.endpoint) {
-    await db.deactivatePushSubscription(body.endpoint);
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  let hasOtherBindings = false;
+  if (endpoint) {
+    const result = await db.deactivatePushSubscription(endpoint, actorId);
+    hasOtherBindings = result.hasOtherBindings;
   }
   await db.upsertUserNotificationPreferences(actorId, { web_push_enabled: false });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, hasOtherBindings });
 }
