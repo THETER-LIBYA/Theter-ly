@@ -14,6 +14,7 @@ import {
   FileText,
   Gift,
   Headphones,
+  Info,
   PauseCircle,
   RefreshCw,
   ShieldCheck,
@@ -105,6 +106,7 @@ export function HomeDashboard({
   const [rates, setRates] = useState<ExchangeRates>(initialRates);
   const [refreshing, setRefreshing] = useState(false);
   const [pausedNotice, setPausedNotice] = useState<'buy' | 'sell' | 'maintenance' | null>(null);
+  const [hoursModalOpen, setHoursModalOpen] = useState(false);
 
   const handleRefreshRates = async () => {
     if (refreshing) return;
@@ -374,6 +376,34 @@ export function HomeDashboard({
                 </>
               );
             })()}
+          </div>
+
+          {/* Daily Working Hours Bar with Info Trigger */}
+          <div className="tl-glass-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-[#10F5A6]/30 flex items-center justify-center text-[#10F5A6] shrink-0">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white leading-snug">
+                  مواعيد العمل للشراء والبيع
+                </p>
+                <p className="text-[11px] sm:text-xs font-medium text-slate-300 leading-snug mt-0.5 tabular-nums">
+                  يومياً من الساعة <span className="text-[#10F5A6] font-bold">10 صباحاً</span> إلى{' '}
+                  <span className="text-[#10F5A6] font-bold">10 مساءً</span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setHoursModalOpen(true)}
+              aria-label="توضيح التعامل مع الطلبات خارج أوقات الدوام"
+              title="توضيح الطلبات خارج أوقات الدوام"
+              className="min-h-[44px] min-w-[44px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 text-sky-300 flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10F5A6]"
+            >
+              <Info className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Four Quick Shortcuts */}
@@ -682,6 +712,65 @@ export function HomeDashboard({
               </Link>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Working Hours & Out-of-Hours Order Protection Modal */}
+      {hoursModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="working-hours-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHoursModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.16 }}
+            className="w-full max-w-sm rounded-3xl bg-[#09152E] border border-[#10F5A6]/35 p-6 shadow-2xl space-y-4 text-center relative"
+          >
+            <button
+              type="button"
+              onClick={() => setHoursModalOpen(false)}
+              aria-label="إغلاق"
+              className="absolute top-3 left-3 min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10F5A6]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6]">
+              <Clock className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 id="working-hours-modal-title" className="text-base font-extrabold text-white">
+                مواعيد العمل والطلبات خارج الدوام
+              </h3>
+              <p className="text-xs font-semibold text-[#10F5A6] tabular-nums">
+                يومياً من الساعة 10:00 صباحاً حتى 10:00 مساءً
+              </p>
+              <p className="text-xs text-slate-200 leading-relaxed">
+                حتى في حال قيامك بعملية شراء أو بيع خارج أوقات الدوام المحددة،{' '}
+                <span className="text-white font-bold">لن تفقد مالك أبداً</span>؛ يتم تسجيل طلبك وحفظه بأمان في النظام، وسيتم التعامل معه ومراجعته وتنفيذه فور بدء الدوام.
+              </p>
+              <p className="text-xs font-semibold text-sky-300 pt-1">
+                شكراً لثقتكم بنا — تحياتي للجميع
+              </p>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setHoursModalOpen(false)}
+                className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs hover:bg-emerald-400 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                حسناً، فهمت
+              </button>
+            </div>
+          </motion.div>
         </div>
       )}
     </AppShell>
