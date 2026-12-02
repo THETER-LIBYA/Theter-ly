@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
+import { AnalyticsTracker } from '@/components/AnalyticsTracker';
 import { db } from '@/lib/db';
 import { buildPageMetadata } from '@/lib/seo';
 import './globals.css';
@@ -61,6 +62,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body className="tl-canvas-bg text-slate-50 antialiased selection:bg-emerald-500/30 selection:text-emerald-200" suppressHydrationWarning>
+        <AnalyticsTracker />
         {children}
 
         {ga4Id && /^G-[A-Z0-9]+$/i.test(ga4Id) && (

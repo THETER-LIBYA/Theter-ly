@@ -559,4 +559,182 @@ export interface AdminSession {
   created_at: string;
 }
 
+export type AnalyticsRange = 'today' | '7d' | '30d' | '90d';
 
+export type TrafficSourceKey =
+  | 'pwa'
+  | 'direct'
+  | 'google'
+  | 'facebook'
+  | 'telegram'
+  | 'whatsapp'
+  | 'instagram'
+  | 'tiktok'
+  | 'youtube'
+  | 'x'
+  | 'search'
+  | 'other';
+
+export type AnalyticsDeviceType = 'mobile' | 'tablet' | 'desktop';
+export type AnalyticsOsType = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'other';
+
+export interface SiteAnalyticsDayBucket {
+  date: string;
+  visits: number;
+  pageViews: number;
+  pwaVisits: number;
+  pwaInstalls: number;
+  uniqueVisitorIds: string[];
+  hourlyVisits: number[];
+  sources: Record<string, number>;
+  pages: Record<string, number>;
+  devices: Record<string, number>;
+  osCounts: Record<string, number>;
+}
+
+export interface SiteAnalyticsActiveSession {
+  sessionId: string;
+  visitorId: string;
+  currentPath: string;
+  source: TrafficSourceKey;
+  deviceType: AnalyticsDeviceType;
+  os: AnalyticsOsType;
+  isPwa: boolean;
+  lastSeenAt: string;
+  startedAt: string;
+}
+
+export interface SiteAnalyticsRecentEvent {
+  id: string;
+  type: 'visit' | 'pwa_install';
+  path: string;
+  source: TrafficSourceKey;
+  deviceType: AnalyticsDeviceType;
+  os: AnalyticsOsType;
+  isPwa: boolean;
+  referrerDomain: string | null;
+  createdAt: string;
+}
+
+export interface SiteAnalyticsStore {
+  version: number;
+  totalVisitsAllTime: number;
+  totalPageViewsAllTime: number;
+  knownVisitorIds: string[];
+  extraArchivedUniqueVisitors: number;
+  pwaInstalledVisitorIds: string[];
+  extraArchivedPwaInstalls: number;
+  pwaInstallsByOs: {
+    android: number;
+    ios: number;
+    desktop: number;
+    other: number;
+  };
+  referrerDomains: Record<string, number>;
+  daily: Record<string, SiteAnalyticsDayBucket>;
+  activeSessions: Record<string, SiteAnalyticsActiveSession>;
+  recentEvents: SiteAnalyticsRecentEvent[];
+  updatedAt: string;
+}
+
+export interface AdminAnalyticsResponse {
+  range: AnalyticsRange;
+  generatedAt: string;
+  kpis: {
+    liveNowCount: number;
+    livePwaCount: number;
+    liveBrowserCount: number;
+    uniqueVisitorsInRange: number;
+    visitsInRange: number;
+    pageViewsInRange: number;
+    totalUniqueVisitorsAllTime: number;
+    totalVisitsAllTime: number;
+    pwaInstallsTotal: number;
+    pwaInstallsInRange: number;
+    pwaSharePercent: number;
+    todayVisits: number;
+    todayUniqueVisitors: number;
+    peakHour: number;
+    peakHourVisits: number;
+  };
+  dailySeries: Array<{
+    date: string;
+    label: string;
+    visits: number;
+    uniqueVisitors: number;
+    pageViews: number;
+    pwaVisits: number;
+    pwaInstalls: number;
+  }>;
+  hourlyDistribution: Array<{
+    hour: number;
+    label: string;
+    visits: number;
+    sharePercent: number;
+  }>;
+  periodBreakdown: Array<{
+    key: 'night' | 'morning' | 'afternoon' | 'evening';
+    label: string;
+    rangeLabel: string;
+    visits: number;
+    sharePercent: number;
+  }>;
+  sources: Array<{
+    key: TrafficSourceKey;
+    label: string;
+    visits: number;
+    sharePercent: number;
+  }>;
+  topReferrerDomains: Array<{
+    domain: string;
+    visits: number;
+  }>;
+  devices: Array<{
+    key: AnalyticsDeviceType;
+    label: string;
+    visits: number;
+    sharePercent: number;
+  }>;
+  osBreakdown: Array<{
+    key: AnalyticsOsType;
+    label: string;
+    visits: number;
+    sharePercent: number;
+  }>;
+  pwaByPlatform: {
+    android: number;
+    ios: number;
+    desktop: number;
+    other: number;
+  };
+  topPages: Array<{
+    path: string;
+    label: string;
+    views: number;
+    sharePercent: number;
+  }>;
+  liveSessions: Array<{
+    sessionId: string;
+    currentPath: string;
+    pathLabel: string;
+    source: TrafficSourceKey;
+    sourceLabel: string;
+    deviceType: AnalyticsDeviceType;
+    os: AnalyticsOsType;
+    isPwa: boolean;
+    lastSeenAt: string;
+  }>;
+  recentEvents: Array<{
+    id: string;
+    type: 'visit' | 'pwa_install';
+    path: string;
+    pathLabel: string;
+    source: TrafficSourceKey;
+    sourceLabel: string;
+    deviceType: AnalyticsDeviceType;
+    os: AnalyticsOsType;
+    isPwa: boolean;
+    referrerDomain: string | null;
+    createdAt: string;
+  }>;
+}

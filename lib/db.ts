@@ -37,7 +37,22 @@ import {
   UserRole,
   UserSession,
   WebAuthnChallenge,
+  type AdminAnalyticsResponse,
+  type AnalyticsDeviceType,
+  type AnalyticsOsType,
+  type AnalyticsRange,
+  type SiteAnalyticsStore,
+  type TrafficSourceKey,
 } from './types';
+import {
+  ANALYTICS_DEVICE_LABELS,
+  ANALYTICS_OS_LABELS,
+  TRAFFIC_SOURCE_LABELS,
+  createEmptyDayBucket,
+  createInitialSiteAnalyticsStore,
+  getAnalyticsPageLabel,
+  toTripoliDayAndHour,
+} from './analytics';
 
 export const SUPER_ADMIN_ACTOR_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -101,6 +116,7 @@ interface LocalStore {
   admin_credential_hash: string | null;
   vapid_keys: { publicKey: string; privateKey: string } | null;
   linked_admin_push?: LinkedAdminPushMap;
+  site_analytics?: SiteAnalyticsStore;
 }
 
 const DATA_DIR = getWritableDataDir();
@@ -513,6 +529,7 @@ function createInitialStore(): LocalStore {
     admin_credential_hash: null,
     vapid_keys: null,
     linked_admin_push: {},
+    site_analytics: createInitialSiteAnalyticsStore(),
   };
 }
 
@@ -3143,6 +3160,609 @@ export const db = {
     );
     writeLocalStore(store);
   },
+
+  // --- Site Traffic & PWA Analytics (Zero-Migration Storage inside site_content / LocalStore) ---
+  async getSiteAnalyticsStore(): Promise<SiteAnalyticsStore> {
+    const g = globalThis as unknown as {
+      __zarnixAnalyticsCache?: {
+        store: SiteAnalyticsStore;
+        loaded: boolean;
+        lastPersistedAt: number;
+        persistQueue?: Promise<void>;
+      };
+    };
+
+    if (g.__zarnixAnalyticsCache?.loaded) {
+      return g.__zarnixAnalyticsCache.store;
+    }
+
+    let loadedStore: SiteAnalyticsStore | null = null;
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      const raw = pages.__site_analytics as Partial<SiteAnalyticsStore> | undefined;
+      if (raw && typeof raw === 'object') {
+        loadedStore = {
+          ...createInitialSiteAnalyticsStore(),
+          ...raw,
+          pwaInstallsByOs: {
+            android: raw.pwaInstallsByOs?.android || 0,
+            ios: raw.pwaInstallsByOs?.ios || 0,
+            desktop: raw.pwaInstallsByOs?.desktop || 0,
+            other: raw.pwaInstallsByOs?.other || 0,
+          },
+          daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
+          activeSessions:
+            raw.activeSessions && typeof raw.activeSessions === 'object' ? raw.activeSessions : {},
+          referrerDomains:
+            raw.referrerDomains && typeof raw.referrerDomains === 'object' ? raw.referrerDomains : {},
+          knownVisitorIds: Array.isArray(raw.knownVisitorIds) ? raw.knownVisitorIds : [],
+          pwaInstalledVisitorIds: Array.isArray(raw.pwaInstalledVisitorIds)
+            ? raw.pwaInstalledVisitorIds
+            : [],
+          recentEvents: Array.isArray(raw.recentEvents) ? raw.recentEvents : [],
+        };
+      }
+    } else {
+      const local = readLocalStore();
+      if (local.site_analytics && typeof local.site_analytics === 'object') {
+        loadedStore = {
+          ...createInitialSiteAnalyticsStore(),
+          ...local.site_analytics,
+          pwaInstallsByOs: {
+            android: local.site_analytics.pwaInstallsByOs?.android || 0,
+            ios: local.site_analytics.pwaInstallsByOs?.ios || 0,
+            desktop: local.site_analytics.pwaInstallsByOs?.desktop || 0,
+            other: local.site_analytics.pwaInstallsByOs?.other || 0,
+          },
+          daily: local.site_analytics.daily || {},
+          activeSessions: local.site_analytics.activeSessions || {},
+          referrerDomains: local.site_analytics.referrerDomains || {},
+          knownVisitorIds: local.site_analytics.knownVisitorIds || [],
+          pwaInstalledVisitorIds: local.site_analytics.pwaInstalledVisitorIds || [],
+          recentEvents: local.site_analytics.recentEvents || [],
+        };
+      }
+    }
+
+    const finalStore = loadedStore || createInitialSiteAnalyticsStore();
+    g.__zarnixAnalyticsCache = {
+      store: finalStore,
+      loaded: true,
+      lastPersistedAt: Date.now(),
+    };
+    return finalStore;
+  },
+
+  async saveSiteAnalyticsStore(store: SiteAnalyticsStore): Promise<void> {
+    const g = globalThis as unknown as {
+      __zarnixAnalyticsCache?: {
+        store: SiteAnalyticsStore;
+        loaded: boolean;
+        lastPersistedAt: number;
+        persistQueue?: Promise<void>;
+      };
+    };
+
+    const runPersist = async () => {
+      const snapshot: SiteAnalyticsStore = {
+        ...store,
+        updatedAt: new Date().toISOString(),
+      };
+      if (isSupabaseConfigured()) {
+        await this.getSiteContent();
+        const sb = getSupabaseAdmin()!;
+        const { data } = await sb
+          .from('site_content')
+          .select('public_pages_json')
+          .eq('id', 'default')
+          .maybeSingle();
+        const existingPages = ((data?.public_pages_json || {}) as Record<string, unknown>);
+        const mergedPages = {
+          ...DEFAULT_PUBLIC_PAGES,
+          ...existingPages,
+          __site_analytics: snapshot,
+        };
+        await sb
+          .from('site_content')
+          .update({ public_pages_json: mergedPages, updated_at: new Date().toISOString() })
+          .eq('id', 'default');
+      } else {
+        const local = readLocalStore();
+        local.site_analytics = snapshot;
+        writeLocalStore(local);
+      }
+      if (g.__zarnixAnalyticsCache) {
+        g.__zarnixAnalyticsCache.lastPersistedAt = Date.now();
+      }
+    };
+
+    if (!g.__zarnixAnalyticsCache) {
+      g.__zarnixAnalyticsCache = {
+        store,
+        loaded: true,
+        lastPersistedAt: 0,
+      };
+    }
+
+    const prev = g.__zarnixAnalyticsCache.persistQueue || Promise.resolve();
+    const next = prev.catch(() => undefined).then(runPersist);
+    g.__zarnixAnalyticsCache.persistQueue = next;
+    await next;
+  },
+
+  async recordAnalyticsEvent(input: {
+    visitorId: string;
+    sessionId: string;
+    eventType: 'pageview' | 'heartbeat' | 'pwa_install';
+    isNewSession?: boolean;
+    path: string;
+    source: TrafficSourceKey;
+    deviceType: AnalyticsDeviceType;
+    os: AnalyticsOsType;
+    isStandalone: boolean;
+    referrerDomain: string | null;
+  }): Promise<void> {
+    const analytics = await this.getSiteAnalyticsStore();
+    const g = globalThis as unknown as {
+      __zarnixAnalyticsCache?: {
+        store: SiteAnalyticsStore;
+        loaded: boolean;
+        lastPersistedAt: number;
+      };
+    };
+
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
+    const nowMs = nowDate.getTime();
+    const { dayKey, hour } = toTripoliDayAndHour(nowDate);
+
+    // Prune active sessions older than 10 minutes
+    const SESSION_STALE_MS = 10 * 60 * 1000;
+    for (const [sid, sess] of Object.entries(analytics.activeSessions)) {
+      const seenMs = new Date(sess.lastSeenAt).getTime();
+      if (!Number.isFinite(seenMs) || nowMs - seenMs > SESSION_STALE_MS) {
+        delete analytics.activeSessions[sid];
+      }
+    }
+
+    // Prune daily buckets older than 92 days
+    const dayKeys = Object.keys(analytics.daily).sort();
+    if (dayKeys.length > 92) {
+      for (const oldKey of dayKeys.slice(0, dayKeys.length - 92)) {
+        delete analytics.daily[oldKey];
+      }
+    }
+
+    if (!analytics.daily[dayKey]) {
+      analytics.daily[dayKey] = createEmptyDayBucket(dayKey);
+    }
+    const dayBucket = analytics.daily[dayKey];
+    if (!Array.isArray(dayBucket.hourlyVisits) || dayBucket.hourlyVisits.length !== 24) {
+      dayBucket.hourlyVisits = Array.from({ length: 24 }, (_, idx) =>
+        Array.isArray(dayBucket.hourlyVisits) ? Number(dayBucket.hourlyVisits[idx] || 0) : 0
+      );
+    }
+
+    const pushKnownVisitor = (vid: string) => {
+      if (!analytics.knownVisitorIds.includes(vid)) {
+        analytics.knownVisitorIds.push(vid);
+        if (analytics.knownVisitorIds.length > 15000) {
+          const overflow = analytics.knownVisitorIds.length - 15000;
+          analytics.knownVisitorIds = analytics.knownVisitorIds.slice(overflow);
+          analytics.extraArchivedUniqueVisitors += overflow;
+        }
+      }
+      if (!dayBucket.uniqueVisitorIds.includes(vid) && dayBucket.uniqueVisitorIds.length < 8000) {
+        dayBucket.uniqueVisitorIds.push(vid);
+      }
+    };
+
+    const existingSession = analytics.activeSessions[input.sessionId];
+    let forcePersist = false;
+
+    if (input.eventType === 'pwa_install') {
+      pushKnownVisitor(input.visitorId);
+      if (!analytics.pwaInstalledVisitorIds.includes(input.visitorId)) {
+        analytics.pwaInstalledVisitorIds.push(input.visitorId);
+        if (analytics.pwaInstalledVisitorIds.length > 15000) {
+          const overflow = analytics.pwaInstalledVisitorIds.length - 15000;
+          analytics.pwaInstalledVisitorIds = analytics.pwaInstalledVisitorIds.slice(overflow);
+          analytics.extraArchivedPwaInstalls += overflow;
+        }
+        const osBucket: 'android' | 'ios' | 'desktop' | 'other' =
+          input.os === 'android'
+            ? 'android'
+            : input.os === 'ios'
+              ? 'ios'
+              : input.os === 'windows' || input.os === 'macos' || input.os === 'linux'
+                ? 'desktop'
+                : 'other';
+        analytics.pwaInstallsByOs[osBucket] = (analytics.pwaInstallsByOs[osBucket] || 0) + 1;
+        dayBucket.pwaInstalls = (dayBucket.pwaInstalls || 0) + 1;
+
+        analytics.recentEvents.unshift({
+          id: crypto.randomUUID(),
+          type: 'pwa_install',
+          path: input.path,
+          source: input.isStandalone ? 'pwa' : input.source,
+          deviceType: input.deviceType,
+          os: input.os,
+          isPwa: true,
+          referrerDomain: input.referrerDomain,
+          createdAt: nowIso,
+        });
+        analytics.recentEvents = analytics.recentEvents.slice(0, 35);
+        forcePersist = true;
+      }
+      if (existingSession) {
+        existingSession.isPwa = true;
+        existingSession.lastSeenAt = nowIso;
+      }
+    } else if (input.eventType === 'pageview') {
+      pushKnownVisitor(input.visitorId);
+
+      const isFirstHitOfSession = Boolean(input.isNewSession) || !existingSession;
+      analytics.totalPageViewsAllTime += 1;
+      dayBucket.pageViews += 1;
+      dayBucket.pages[input.path] = (dayBucket.pages[input.path] || 0) + 1;
+
+      if (isFirstHitOfSession) {
+        analytics.totalVisitsAllTime += 1;
+        dayBucket.visits += 1;
+        dayBucket.hourlyVisits[hour] = (dayBucket.hourlyVisits[hour] || 0) + 1;
+        dayBucket.sources[input.source] = (dayBucket.sources[input.source] || 0) + 1;
+        dayBucket.devices[input.deviceType] = (dayBucket.devices[input.deviceType] || 0) + 1;
+        dayBucket.osCounts[input.os] = (dayBucket.osCounts[input.os] || 0) + 1;
+        if (input.isStandalone || input.source === 'pwa') {
+          dayBucket.pwaVisits = (dayBucket.pwaVisits || 0) + 1;
+        }
+        if (input.referrerDomain) {
+          analytics.referrerDomains[input.referrerDomain] =
+            (analytics.referrerDomains[input.referrerDomain] || 0) + 1;
+          const entries = Object.entries(analytics.referrerDomains);
+          if (entries.length > 50) {
+            analytics.referrerDomains = Object.fromEntries(
+              entries.sort((a, b) => b[1] - a[1]).slice(0, 40)
+            );
+          }
+        }
+
+        analytics.recentEvents.unshift({
+          id: crypto.randomUUID(),
+          type: 'visit',
+          path: input.path,
+          source: input.source,
+          deviceType: input.deviceType,
+          os: input.os,
+          isPwa: input.isStandalone || input.source === 'pwa',
+          referrerDomain: input.referrerDomain,
+          createdAt: nowIso,
+        });
+        analytics.recentEvents = analytics.recentEvents.slice(0, 35);
+      }
+
+      analytics.activeSessions[input.sessionId] = {
+        sessionId: input.sessionId,
+        visitorId: input.visitorId,
+        currentPath: input.path,
+        source: existingSession ? existingSession.source : input.source,
+        deviceType: input.deviceType,
+        os: input.os,
+        isPwa: input.isStandalone || existingSession?.isPwa || false,
+        lastSeenAt: nowIso,
+        startedAt: existingSession?.startedAt || nowIso,
+      };
+      forcePersist = true;
+    } else {
+      // heartbeat
+      if (existingSession) {
+        existingSession.lastSeenAt = nowIso;
+        if (input.path) existingSession.currentPath = input.path;
+        if (input.isStandalone) existingSession.isPwa = true;
+      } else {
+        pushKnownVisitor(input.visitorId);
+        analytics.activeSessions[input.sessionId] = {
+          sessionId: input.sessionId,
+          visitorId: input.visitorId,
+          currentPath: input.path,
+          source: input.source,
+          deviceType: input.deviceType,
+          os: input.os,
+          isPwa: input.isStandalone,
+          lastSeenAt: nowIso,
+          startedAt: nowIso,
+        };
+      }
+      const lastPersistedAt = g.__zarnixAnalyticsCache?.lastPersistedAt || 0;
+      if (nowMs - lastPersistedAt >= 25_000) {
+        forcePersist = true;
+      }
+    }
+
+    analytics.updatedAt = nowIso;
+    if (forcePersist) {
+      await this.saveSiteAnalyticsStore(analytics);
+    }
+  },
+
+  async getAdminAnalyticsSummary(range: AnalyticsRange = '7d'): Promise<AdminAnalyticsResponse> {
+    const analytics = await this.getSiteAnalyticsStore();
+    const now = new Date();
+    const nowMs = now.getTime();
+    const { dayKey: todayKey } = toTripoliDayAndHour(now);
+
+    const LIVE_WINDOW_MS = 3 * 60 * 1000;
+    const liveSessionsList = Object.values(analytics.activeSessions)
+      .filter((sess) => {
+        const ts = new Date(sess.lastSeenAt).getTime();
+        return Number.isFinite(ts) && nowMs - ts <= LIVE_WINDOW_MS;
+      })
+      .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+
+    const livePwaCount = liveSessionsList.filter((s) => s.isPwa).length;
+    const liveBrowserCount = Math.max(0, liveSessionsList.length - livePwaCount);
+
+    const daysCount = range === 'today' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : 90;
+    const rangeKeys: string[] = [];
+    for (let offset = daysCount - 1; offset >= 0; offset -= 1) {
+      const d = new Date(nowMs - offset * 24 * 60 * 60 * 1000);
+      const { dayKey } = toTripoliDayAndHour(d);
+      if (!rangeKeys.includes(dayKey)) rangeKeys.push(dayKey);
+    }
+
+    const uniqueVisitorsSet = new Set<string>();
+    const hourlyTotals = Array.from({ length: 24 }, () => 0);
+    const sourceTotals: Record<string, number> = {};
+    const deviceTotals: Record<string, number> = {};
+    const osTotals: Record<string, number> = {};
+    const pageTotals: Record<string, number> = {};
+
+    let visitsInRange = 0;
+    let pageViewsInRange = 0;
+    let pwaVisitsInRange = 0;
+    let pwaInstallsInRange = 0;
+
+    const dailySeries = rangeKeys.map((key) => {
+      const bucket = analytics.daily[key];
+      const [, mm, dd] = key.split('-');
+      const label = dd && mm ? `${dd}/${mm}` : key;
+      if (!bucket) {
+        return {
+          date: key,
+          label,
+          visits: 0,
+          uniqueVisitors: 0,
+          pageViews: 0,
+          pwaVisits: 0,
+          pwaInstalls: 0,
+        };
+      }
+
+      visitsInRange += Number(bucket.visits || 0);
+      pageViewsInRange += Number(bucket.pageViews || 0);
+      pwaVisitsInRange += Number(bucket.pwaVisits || 0);
+      pwaInstallsInRange += Number(bucket.pwaInstalls || 0);
+
+      for (const vid of bucket.uniqueVisitorIds || []) {
+        uniqueVisitorsSet.add(vid);
+      }
+      for (let h = 0; h < 24; h += 1) {
+        hourlyTotals[h] += Number(bucket.hourlyVisits?.[h] || 0);
+      }
+      for (const [k, v] of Object.entries(bucket.sources || {})) {
+        sourceTotals[k] = (sourceTotals[k] || 0) + Number(v || 0);
+      }
+      for (const [k, v] of Object.entries(bucket.devices || {})) {
+        deviceTotals[k] = (deviceTotals[k] || 0) + Number(v || 0);
+      }
+      for (const [k, v] of Object.entries(bucket.osCounts || {})) {
+        osTotals[k] = (osTotals[k] || 0) + Number(v || 0);
+      }
+      for (const [k, v] of Object.entries(bucket.pages || {})) {
+        pageTotals[k] = (pageTotals[k] || 0) + Number(v || 0);
+      }
+
+      return {
+        date: key,
+        label,
+        visits: Number(bucket.visits || 0),
+        uniqueVisitors: Array.isArray(bucket.uniqueVisitorIds) ? bucket.uniqueVisitorIds.length : 0,
+        pageViews: Number(bucket.pageViews || 0),
+        pwaVisits: Number(bucket.pwaVisits || 0),
+        pwaInstalls: Number(bucket.pwaInstalls || 0),
+      };
+    });
+
+    const totalHourlyVisits = hourlyTotals.reduce((a, b) => a + b, 0);
+    let peakHour = 12;
+    let peakHourVisits = 0;
+    for (let h = 0; h < 24; h += 1) {
+      if (hourlyTotals[h] > peakHourVisits) {
+        peakHourVisits = hourlyTotals[h];
+        peakHour = h;
+      }
+    }
+
+    const hourlyDistribution = hourlyTotals.map((count, hour) => ({
+      hour,
+      label: `${String(hour).padStart(2, '0')}:00`,
+      visits: count,
+      sharePercent: totalHourlyVisits > 0 ? Math.round((count / totalHourlyVisits) * 100) : 0,
+    }));
+
+    const sumHours = (start: number, endExclusive: number) => {
+      let acc = 0;
+      for (let h = start; h < endExclusive; h += 1) acc += hourlyTotals[h] || 0;
+      return acc;
+    };
+    const morningVisits = sumHours(6, 12);
+    const afternoonVisits = sumHours(12, 18);
+    const eveningVisits = sumHours(18, 24);
+    const nightVisits = sumHours(0, 6);
+
+    const periodBreakdown: AdminAnalyticsResponse['periodBreakdown'] = [
+      {
+        key: 'morning',
+        label: 'الفترة الصباحية',
+        rangeLabel: '06:00 - 12:00',
+        visits: morningVisits,
+        sharePercent: totalHourlyVisits > 0 ? Math.round((morningVisits / totalHourlyVisits) * 100) : 0,
+      },
+      {
+        key: 'afternoon',
+        label: 'فترة الظهيرة والعصر',
+        rangeLabel: '12:00 - 18:00',
+        visits: afternoonVisits,
+        sharePercent: totalHourlyVisits > 0 ? Math.round((afternoonVisits / totalHourlyVisits) * 100) : 0,
+      },
+      {
+        key: 'evening',
+        label: 'الفترة المسائية',
+        rangeLabel: '18:00 - 00:00',
+        visits: eveningVisits,
+        sharePercent: totalHourlyVisits > 0 ? Math.round((eveningVisits / totalHourlyVisits) * 100) : 0,
+      },
+      {
+        key: 'night',
+        label: 'منتصف الليل والفجر',
+        rangeLabel: '00:00 - 06:00',
+        visits: nightVisits,
+        sharePercent: totalHourlyVisits > 0 ? Math.round((nightVisits / totalHourlyVisits) * 100) : 0,
+      },
+    ];
+
+    const totalSourceVisits = Object.values(sourceTotals).reduce((a, b) => a + b, 0);
+    const sources: AdminAnalyticsResponse['sources'] = Object.entries(sourceTotals)
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => {
+        const key = (k in TRAFFIC_SOURCE_LABELS ? k : 'other') as TrafficSourceKey;
+        return {
+          key,
+          label: TRAFFIC_SOURCE_LABELS[key],
+          visits: v,
+          sharePercent: totalSourceVisits > 0 ? Math.round((v / totalSourceVisits) * 100) : 0,
+        };
+      });
+
+    const totalDeviceVisits = Object.values(deviceTotals).reduce((a, b) => a + b, 0);
+    const devices: AdminAnalyticsResponse['devices'] = (['mobile', 'desktop', 'tablet'] as AnalyticsDeviceType[])
+      .map((key) => {
+        const visits = deviceTotals[key] || 0;
+        return {
+          key,
+          label: ANALYTICS_DEVICE_LABELS[key],
+          visits,
+          sharePercent: totalDeviceVisits > 0 ? Math.round((visits / totalDeviceVisits) * 100) : 0,
+        };
+      })
+      .filter((d) => d.visits > 0 || totalDeviceVisits === 0);
+
+    const totalOsVisits = Object.values(osTotals).reduce((a, b) => a + b, 0);
+    const osBreakdown: AdminAnalyticsResponse['osBreakdown'] = Object.entries(osTotals)
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => {
+        const key = (k in ANALYTICS_OS_LABELS ? k : 'other') as AnalyticsOsType;
+        return {
+          key,
+          label: ANALYTICS_OS_LABELS[key],
+          visits: v,
+          sharePercent: totalOsVisits > 0 ? Math.round((v / totalOsVisits) * 100) : 0,
+        };
+      });
+
+    const totalTopPages = Object.values(pageTotals).reduce((a, b) => a + b, 0);
+    const topPages: AdminAnalyticsResponse['topPages'] = Object.entries(pageTotals)
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([pathKey, views]) => ({
+        path: pathKey,
+        label: getAnalyticsPageLabel(pathKey),
+        views,
+        sharePercent: totalTopPages > 0 ? Math.round((views / totalTopPages) * 100) : 0,
+      }));
+
+    const topReferrerDomains = Object.entries(analytics.referrerDomains || {})
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([domain, visits]) => ({ domain, visits }));
+
+    const todayBucket = analytics.daily[todayKey];
+    const pwaInstallsTotal =
+      analytics.pwaInstalledVisitorIds.length + (analytics.extraArchivedPwaInstalls || 0);
+    const totalUniqueVisitorsAllTime =
+      analytics.knownVisitorIds.length + (analytics.extraArchivedUniqueVisitors || 0);
+
+    return {
+      range,
+      generatedAt: now.toISOString(),
+      kpis: {
+        liveNowCount: liveSessionsList.length,
+        livePwaCount,
+        liveBrowserCount,
+        uniqueVisitorsInRange: uniqueVisitorsSet.size,
+        visitsInRange,
+        pageViewsInRange,
+        totalUniqueVisitorsAllTime,
+        totalVisitsAllTime: analytics.totalVisitsAllTime,
+        pwaInstallsTotal,
+        pwaInstallsInRange,
+        pwaSharePercent: visitsInRange > 0 ? Math.round((pwaVisitsInRange / visitsInRange) * 100) : 0,
+        todayVisits: todayBucket?.visits || 0,
+        todayUniqueVisitors: todayBucket?.uniqueVisitorIds?.length || 0,
+        peakHour,
+        peakHourVisits,
+      },
+      dailySeries,
+      hourlyDistribution,
+      periodBreakdown,
+      sources,
+      topReferrerDomains,
+      devices,
+      osBreakdown,
+      pwaByPlatform: {
+        android: analytics.pwaInstallsByOs.android || 0,
+        ios: analytics.pwaInstallsByOs.ios || 0,
+        desktop: analytics.pwaInstallsByOs.desktop || 0,
+        other: analytics.pwaInstallsByOs.other || 0,
+      },
+      topPages,
+      liveSessions: liveSessionsList.slice(0, 25).map((s) => ({
+        sessionId: s.sessionId,
+        currentPath: s.currentPath,
+        pathLabel: getAnalyticsPageLabel(s.currentPath),
+        source: s.source,
+        sourceLabel: TRAFFIC_SOURCE_LABELS[s.source] || TRAFFIC_SOURCE_LABELS.other,
+        deviceType: s.deviceType,
+        os: s.os,
+        isPwa: s.isPwa,
+        lastSeenAt: s.lastSeenAt,
+      })),
+      recentEvents: (analytics.recentEvents || []).slice(0, 20).map((ev) => ({
+        id: ev.id,
+        type: ev.type,
+        path: ev.path,
+        pathLabel: getAnalyticsPageLabel(ev.path),
+        source: ev.source,
+        sourceLabel: TRAFFIC_SOURCE_LABELS[ev.source] || TRAFFIC_SOURCE_LABELS.other,
+        deviceType: ev.deviceType,
+        os: ev.os,
+        isPwa: ev.isPwa,
+        referrerDomain: ev.referrerDomain,
+        createdAt: ev.createdAt,
+      })),
+    };
+  },
 };
 
 export type { KycStatus, UserRole };
+

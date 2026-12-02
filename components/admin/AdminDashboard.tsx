@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Bell,
@@ -32,8 +33,10 @@ import {
 import { formatTripoliDateTime } from '@/lib/format';
 import { usePWA } from '@/hooks/usePWA';
 import {
+  type AdminAnalyticsResponse,
   type AdminAuditLog,
   type AdminPermission,
+  type AnalyticsRange,
   type AppNotification,
   type ExchangeRates,
   type LedgerEntry,
@@ -45,6 +48,7 @@ import {
   STAFF_ROLE_LABELS,
   type SupportMessage,
 } from '@/lib/types';
+import { AdminAnalyticsTab } from './AdminAnalyticsTab';
 import { AdminAuthGate, type AuthenticatedAdminActor } from './AdminAuthGate';
 import { AdminContentTab, AdminSeoTab } from './AdminContentSeoTab';
 import { AdminOrdersTab, type EnrichedOrder } from './AdminOrdersTab';
@@ -59,7 +63,7 @@ import {
   type NotificationRecipient,
 } from './AdminUsersNotifsTab';
 
-type AdminTab = AdminPermission;
+type AdminTab = AdminPermission | 'analytics';
 
 function playAdminAlertChime() {
   if (typeof window === 'undefined') return;
@@ -133,6 +137,10 @@ export function AdminDashboard() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [liveToast, setLiveToast] = useState<{ title: string; body: string; actionUrl?: string | null } | null>(null);
   const lastAlertIdRef = useRef<string | null>(null);
+  const [analyticsData, setAnalyticsData] = useState<AdminAnalyticsResponse | null>(null);
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('7d');
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const analyticsRangeRef = useRef<AnalyticsRange>('7d');
 
   const {
     pushSupported,
@@ -146,6 +154,18 @@ export function AdminDashboard() {
     refreshPushStatus,
   } = usePWA({ userId: actor?.actorId || null, scope: 'admin' });
 
+  const fetchAnalyticsData = useCallback(async (targetRange: AnalyticsRange, showSpinner = false) => {
+    if (showSpinner) setLoadingAnalytics(true);
+    try {
+      const res = await fetch(`/api/admin/analytics?range=${targetRange}`, { cache: 'no-store' });
+      if (res.ok) {
+        setAnalyticsData((await res.json()) as AdminAnalyticsResponse);
+      }
+    } finally {
+      if (showSpinner) setLoadingAnalytics(false);
+    }
+  }, []);
+
   const loadPermittedAdminData = useCallback(async (currentActor: AuthenticatedAdminActor) => {
     const perms = new Set<AdminPermission>(currentActor.permissions);
     setLoadingData(true);
@@ -156,7 +176,12 @@ export function AdminDashboard() {
         tasks.push(
           fetch('/api/admin/overview', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) setOverview(await res.json());
-          })
+          }),
+          fetch(`/api/admin/analytics?range=${analyticsRangeRef.current}`, { cache: 'no-store' }).then(
+            async (res) => {
+              if (res.ok) setAnalyticsData((await res.json()) as AdminAnalyticsResponse);
+            }
+          )
         );
       }
       if (perms.has('orders')) {
@@ -365,7 +390,13 @@ export function AdminDashboard() {
         const orderParam = sp?.get('orderId');
         if (orderParam) setInitialOrderId(orderParam);
 
-        if (tabParam && authedActor.permissions.includes(tabParam)) {
+        if (tabParam === 'analytics' && authedActor.permissions.includes('overview')) {
+          setActiveTab('analytics');
+        } else if (
+          tabParam &&
+          tabParam !== 'analytics' &&
+          authedActor.permissions.includes(tabParam)
+        ) {
           setActiveTab(tabParam);
         } else if (authedActor.permissions.length > 0 && !authedActor.permissions.includes('overview')) {
           setActiveTab(authedActor.permissions[0]);
@@ -449,6 +480,16 @@ export function AdminDashboard() {
       }
     };
   }, [actor, soundEnabled, refreshAlertsOnly, loadPermittedAdminData]);
+
+  useEffect(() => {
+    if (!actor?.actorId || !actor.permissions.includes('overview')) return;
+    if (activeTab !== 'analytics') return;
+    const pollMs = 15_000;
+    const id = window.setInterval(() => {
+      void fetchAnalyticsData(analyticsRangeRef.current, false);
+    }, pollMs);
+    return () => window.clearInterval(id);
+  }, [actor, activeTab, fetchAnalyticsData]);
 
   const handleLogout = async () => {
     await fetch('/api/auth/admin-access', { method: 'DELETE' });
@@ -546,12 +587,21 @@ export function AdminDashboard() {
 
   const allTabs: Array<{
     id: AdminTab;
+    perm?: AdminPermission;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
+    liveCount?: number;
     superAdminOnly?: boolean;
   }> = [
     { id: 'overview', label: 'الرئيسية', icon: Home },
+    {
+      id: 'analytics',
+      perm: 'overview',
+      label: 'تحليلات الزوار وPWA',
+      icon: Activity,
+      liveCount: analyticsData?.kpis.liveNowCount,
+    },
     { id: 'orders', label: 'الطلبات والمراجعة', icon: ClipboardList, badge: pendingOrdersBadge },
     { id: 'rates', label: 'إدارة التسعير', icon: Tag },
     { id: 'payments', label: 'الدفع والمحافظ', icon: Wallet },
@@ -566,7 +616,8 @@ export function AdminDashboard() {
 
   const permittedTabs = allTabs.filter((tab) => {
     if (tab.superAdminOnly && actor.actorType !== 'super_admin') return false;
-    return actor.permissions.includes(tab.id);
+    const requiredPerm = (tab.perm || tab.id) as AdminPermission;
+    return actor.permissions.includes(requiredPerm);
   });
 
   const roleDisplay =
@@ -617,7 +668,9 @@ export function AdminDashboard() {
       const tab = parsed.searchParams.get('tab') as AdminTab | null;
       const orderId = parsed.searchParams.get('orderId');
       if (orderId) setInitialOrderId(orderId);
-      if (tab && actor.permissions.includes(tab)) {
+      if (tab === 'analytics' && actor.permissions.includes('overview')) {
+        setActiveTab('analytics');
+      } else if (tab && tab !== 'analytics' && actor.permissions.includes(tab)) {
         setActiveTab(tab);
       }
       reloadCurrentActorData();
@@ -731,6 +784,18 @@ export function AdminDashboard() {
                       <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
                       <span className="truncate">{tab.label}</span>
                     </span>
+                    {typeof tab.liveCount === 'number' && tab.liveCount > 0 && (
+                      <span
+                        className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-extrabold tabular-nums inline-flex items-center gap-1 justify-center ${
+                          active
+                            ? 'bg-white text-[#0D47A1]'
+                            : 'bg-emerald-500/20 border border-[#10F5A6]/40 text-[#10F5A6]'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#0D47A1]' : 'bg-[#10F5A6]'}`} />
+                        {tab.liveCount}
+                      </span>
+                    )}
                     {typeof tab.badge === 'number' && tab.badge > 0 && (
                       <span
                         className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-extrabold tabular-nums flex items-center justify-center ${
@@ -1029,6 +1094,15 @@ export function AdminDashboard() {
                 >
                   <Icon className="w-4 h-4" />
                   <span>{tab.label}</span>
+                  {typeof tab.liveCount === 'number' && tab.liveCount > 0 && (
+                    <span
+                      className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold tabular-nums inline-flex items-center justify-center ${
+                        active ? 'bg-white text-[#0D47A1]' : 'bg-emerald-500/20 text-[#10F5A6]'
+                      }`}
+                    >
+                      {tab.liveCount}
+                    </span>
+                  )}
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
                     <span
                       className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold tabular-nums flex items-center justify-center ${
@@ -1059,6 +1133,20 @@ export function AdminDashboard() {
                 setInitialOrderId(orderId);
                 setActiveTab('orders');
               }}
+            />
+          )}
+
+          {activeTab === 'analytics' && actor.permissions.includes('overview') && (
+            <AdminAnalyticsTab
+              analytics={analyticsData}
+              range={analyticsRange}
+              loading={loadingAnalytics}
+              onChangeRange={(nextRange) => {
+                setAnalyticsRange(nextRange);
+                analyticsRangeRef.current = nextRange;
+                void fetchAnalyticsData(nextRange, true);
+              }}
+              onRefresh={() => void fetchAnalyticsData(analyticsRangeRef.current, true)}
             />
           )}
 
