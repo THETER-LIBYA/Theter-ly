@@ -127,7 +127,6 @@ export function WalletClient({
     accountsForMethod.find((a) => a.id === selectedAccountId) || accountsForMethod[0] || null;
 
   const numericAmount = parseFloat(amountLyd) || 0;
-  const approxUsdt = buyRate > 0 ? numericAmount / buyRate : 0;
   const currentPowerUsdt = buyRate > 0 ? balance.balance_lyd / buyRate : 0;
   const pendingTopupsTotalLyd = topups
     .filter((t) => ['pending_review', 'under_review', 'needs_edit'].includes(t.status))
@@ -424,13 +423,6 @@ export function WalletClient({
                     {preset} د.ل
                   </button>
                 ))}
-            </div>
-
-            <div className="rounded-xl bg-[#071124] border border-white/10 px-3.5 py-2.5 flex items-center justify-between text-xs">
-              <span className="text-slate-400">يعادل تقريباً بسعر الشراء الحالي:</span>
-              <span className="font-extrabold text-[#10F5A6] tabular-nums">
-                ≈ {approxUsdt.toFixed(2)} USDT
-              </span>
             </div>
           </div>
 

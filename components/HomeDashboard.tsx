@@ -235,7 +235,7 @@ export function HomeDashboard({
 
               <div className="flex items-end gap-1 text-[#10F5A6]/90" aria-hidden="true">
                 <div className="flex flex-col items-end">
-                  <TrendingUp className="w-8 h-8 stroke-[2.5] drop-shadow-[0_0_10px_rgba(16,245,166,0.6)]" />
+                  <TrendingUp className="w-8 h-8 stroke-[2.5]" />
                   <div className="flex items-end gap-1 -mt-2">
                     <span className="w-1.5 h-2.5 rounded-t bg-[#10F5A6]/80" />
                     <span className="w-1.5 h-4 rounded-t bg-[#10F5A6]/90" />
@@ -446,7 +446,7 @@ export function HomeDashboard({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="tl-shortcut-card rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-2 text-center hover:border-sky-400/40 active:scale-95 transition min-h-[76px]"
+                  className="tl-shortcut-card rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-2 text-center hover:border-sky-400/40 active:opacity-90 transition-colors min-h-[76px] [contain:layout_paint]"
                 >
                   <Icon className={`w-6 h-6 ${item.color}`} />
                   <span className="text-[11px] font-semibold text-slate-200 leading-tight whitespace-nowrap">
@@ -458,20 +458,21 @@ export function HomeDashboard({
           </div>
 
           {/* Promotional Banner */}
-          <div className="relative rounded-2xl overflow-hidden border border-indigo-400/40 shadow-[0_12px_30px_rgba(0,0,0,0.5)] min-h-[104px] flex items-center justify-center bg-[#060E20]">
+          <div className="relative isolate [contain:layout_paint] rounded-2xl overflow-hidden border border-indigo-400/40 shadow-[0_12px_30px_rgba(0,0,0,0.5)] min-h-[104px] flex items-center justify-center bg-[#060E20]">
             <img
               src={siteContent.promo_banner_image_url || '/images/promo-banner.jpg'}
               alt={`${siteContent.promo_banner_title} ${siteContent.promo_banner_subtitle}`}
               draggable={false}
-              className="absolute inset-0 w-full h-full object-cover opacity-90"
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-cover"
               referrerPolicy="no-referrer"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#060F24]/30 via-[#050C1E]/75 to-[#060F24]/35" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#060F24]/45 via-[#050C1E]/80 to-[#060F24]/45" />
             <div className="relative z-10 text-center px-6 py-3">
-              <p className="text-lg sm:text-xl font-extrabold text-white drop-shadow">
+              <p className="text-lg sm:text-xl font-extrabold text-white [text-shadow:0_2px_8px_rgba(0,0,0,0.75)]">
                 {siteContent.promo_banner_title}
               </p>
-              <p className="text-lg sm:text-xl font-extrabold text-[#10F5A6] drop-shadow leading-tight">
+              <p className="text-lg sm:text-xl font-extrabold text-[#10F5A6] [text-shadow:0_2px_8px_rgba(0,0,0,0.75)] leading-tight">
                 {siteContent.promo_banner_subtitle}
               </p>
               <svg
@@ -692,7 +693,7 @@ export function HomeDashboard({
           role="dialog"
           aria-modal="true"
           aria-labelledby="paused-notice-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
         >
           <div className="w-full max-w-sm rounded-3xl bg-[#09152E] border border-rose-400/35 p-6 shadow-2xl space-y-4 text-center relative">
             <button
@@ -756,7 +757,7 @@ export function HomeDashboard({
           onClick={(e) => {
             if (e.target === e.currentTarget) setHoursModalOpen(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 6 }}

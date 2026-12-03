@@ -18,7 +18,7 @@
     background-color: #050B18;
     color: #F8FAFC;
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 }
 
@@ -86,10 +86,9 @@
 }
 
 .tl-bottom-nav {
-  background: rgba(6, 12, 26, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(6, 12, 26, 0.97);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+  transform: translateZ(0);
 }
 
 .tabular-nums {

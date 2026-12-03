@@ -267,7 +267,7 @@ export function AppShell({
     >
       {/* Offline Banner */}
       {!isOnline && (
-        <div className="sticky top-0 z-50 bg-amber-600/95 text-white px-4 py-2 text-xs font-medium flex items-center justify-center gap-2 backdrop-blur-md">
+        <div className="sticky top-0 z-50 bg-amber-600/95 text-white px-4 py-2 text-xs font-medium flex items-center justify-center gap-2">
           <WifiOff className="w-4 h-4 shrink-0" />
           <span>أنت غير متصل بالإنترنت حالياً — يتم عرض الموارد المحفوظة فقط</span>
         </div>
@@ -275,7 +275,7 @@ export function AppShell({
 
       {/* SW Update Available */}
       {updateAvailable && (
-        <div className="sticky top-0 z-50 bg-emerald-600/95 text-white px-4 py-2 text-xs font-medium flex items-center justify-between gap-3 backdrop-blur-md">
+        <div className="sticky top-0 z-50 bg-emerald-600/95 text-white px-4 py-2 text-xs font-medium flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <RefreshCw className="w-3.5 h-3.5" />
             يتوفر تحديث جديد لتطبيق {appNameAr}
@@ -364,7 +364,7 @@ export function AppShell({
 
         {/* Real-Time In-App Notification Toast */}
         {!isLockedGate && liveToast && (
-          <div className="fixed top-3 left-4 right-4 max-w-md mx-auto z-50 rounded-2xl bg-[#0B1C38]/95 border border-[#10F5A6]/45 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.6)] backdrop-blur-xl flex items-start justify-between gap-3">
+          <div className="fixed top-3 left-4 right-4 max-w-md mx-auto z-50 rounded-2xl bg-[#0B1C38]/[0.98] border border-[#10F5A6]/45 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] flex items-start justify-between gap-3">
             <Link
               href={liveToast.url || '/notifications'}
               onClick={() => setLiveToast(null)}
@@ -438,7 +438,7 @@ export function AppShell({
 
       {/* Smart Non-Intrusive PWA Install Pill */}
       {!isLockedGate && showSmartInstallBar && !isInstalled && (isInstallable || isIOS) && (
-        <div className="fixed bottom-20 left-4 right-4 max-w-md mx-auto z-40 rounded-2xl bg-[#0C1B36]/95 border border-emerald-400/35 p-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3">
+        <div className="fixed bottom-20 left-4 right-4 max-w-md mx-auto z-40 rounded-2xl bg-[#0C1B36]/[0.98] border border-emerald-400/35 p-3 shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src={logoUrl}
@@ -524,7 +524,7 @@ export function AppShell({
       {!isLockedGate && drawerOpen && (
         <div className="fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/75"
             onClick={() => setDrawerOpen(false)}
           />
           <aside className="relative z-10 w-80 max-w-[85vw] h-full bg-[#071124] border-l border-white/10 p-5 flex flex-col overflow-y-auto shadow-2xl">
@@ -619,7 +619,7 @@ export function AppShell({
 
       {/* iOS Safari Installation Guide Modal */}
       {showIOSGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <div className="w-full max-w-sm rounded-3xl bg-[#0A1730] border border-sky-400/25 p-6 shadow-2xl">
             <h3 className="text-lg font-bold text-white">تثبيت {appNameAr} على iPhone / iPad</h3>
             <ol className="mt-3 space-y-2 text-sm text-slate-300 list-decimal list-inside leading-relaxed">
