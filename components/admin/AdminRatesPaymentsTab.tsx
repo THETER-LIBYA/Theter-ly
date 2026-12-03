@@ -1,9 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
-import type { ExchangeRates, PaymentAccount, PlatformWallet, WalletControlSettings } from '@/lib/types';
+import type {
+  CryptoNetwork,
+  ExchangeRates,
+  NetworkControlSettings,
+  PaymentAccount,
+  PlatformWallet,
+  WalletControlSettings,
+} from '@/lib/types';
 
 export function AdminRatesTab({
   rates: initialRates,
@@ -415,10 +422,19 @@ function RatesEditorBody({
 export function AdminPaymentsWalletsTab({
   accounts,
   wallets,
+  networkSettings,
+  canManageNetworks = true,
+  onToggleNetwork,
   onReload,
 }: {
   accounts: PaymentAccount[];
   wallets: PlatformWallet[];
+  networkSettings?: NetworkControlSettings | null;
+  canManageNetworks?: boolean;
+  onToggleNetwork?: (
+    patch: Partial<Pick<NetworkControlSettings, 'bep20_enabled' | 'trc20_enabled' | 'default_network'>>,
+    field: 'bep20_enabled' | 'trc20_enabled' | 'default_network'
+  ) => Promise<void>;
   onReload: () => void;
 }) {
   const [newAccount, setNewAccount] = useState({
@@ -433,10 +449,15 @@ export function AdminPaymentsWalletsTab({
   });
 
   const [newWallet, setNewWallet] = useState({
+    network: 'BEP20' as CryptoNetwork,
     label: '',
     address: '',
     is_active: true,
   });
+
+  const [savingNetField, setSavingNetField] = useState<
+    'bep20_enabled' | 'trc20_enabled' | 'default_network' | null
+  >(null);
 
   const [busy, setBusy] = useState(false);
   const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState<string | null>(null);
@@ -524,6 +545,38 @@ export function AdminPaymentsWalletsTab({
     }
   };
 
+  const handleNetworkPatch = async (
+    patch: Partial<Pick<NetworkControlSettings, 'bep20_enabled' | 'trc20_enabled' | 'default_network'>>,
+    field: 'bep20_enabled' | 'trc20_enabled' | 'default_network'
+  ) => {
+    setErr('');
+    setMsg('');
+    setSavingNetField(field);
+    try {
+      if (onToggleNetwork) {
+        await onToggleNetwork(patch, field);
+        onReload();
+        return;
+      }
+      const res = await fetch('/api/admin/networks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErr(data.error || 'تعذر تحديث إعدادات الشبكات');
+        return;
+      }
+      setMsg('تم تحديث إعدادات شبكات التحويل بنجاح.');
+      onReload();
+    } catch {
+      setErr('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setSavingNetField(null);
+    }
+  };
+
   const addWallet = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -540,8 +593,10 @@ export function AdminPaymentsWalletsTab({
         setErr(data.error || 'تعذر إضافة المحفظة');
         return;
       }
-      setNewWallet({ label: '', address: '', is_active: true });
-      setMsg('تمت إضافة محفظة TRON وتوليد رمز QR بنجاح');
+      const addedNetworkLabel =
+        newWallet.network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)';
+      setNewWallet({ network: newWallet.network, label: '', address: '', is_active: true });
+      setMsg(`تمت إضافة محفظة ${addedNetworkLabel} وتوليد رمز QR بنجاح`);
       onReload();
     } catch {
       setErr('حدث خطأ في الاتصال بالخادم');
@@ -557,14 +612,14 @@ export function AdminPaymentsWalletsTab({
       const res = await fetch('/api/admin/wallets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...w, is_active: true }),
+        body: JSON.stringify({ ...w, network: w.network || 'TRC20', is_active: true }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setErr(data.error || 'تعذر تفعيل المحفظة');
         return;
       }
-      setMsg(`تم تعيين "${w.label}" كمحفظة الاستقبال النشطة.`);
+      setMsg(`تم تعيين "${w.label}" كمحفظة الاستقبال النشطة لشبكة ${w.network}.`);
       onReload();
     } catch {
       setErr('حدث خطأ في الاتصال بالخادم');
@@ -726,84 +781,264 @@ export function AdminPaymentsWalletsTab({
         </form>
       </div>
 
-      {/* Platform TRON Wallets Section */}
+      {/* Dual-Network Control Panel */}
+      {networkSettings && (
+        <div className="tl-glass-card rounded-2xl p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div>
+              <h2 className="text-base font-extrabold text-white">
+                إعدادات شبكات التحويل (BNB BEP20 / TRON TRC20)
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                فعّل أو عطّل أي شبكة بشكل مستقل، وحدد الشبكة الافتراضية التي تظهر أولاً للعملاء في الشراء والبيع
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-slate-400">الافتراضية:</span>
+              {(['BEP20', 'TRC20'] as CryptoNetwork[]).map((net) => {
+                const netEnabled =
+                  net === 'BEP20' ? networkSettings.bep20_enabled : networkSettings.trc20_enabled;
+                const active = networkSettings.default_network === net;
+                return (
+                  <button
+                    key={net}
+                    type="button"
+                    disabled={!canManageNetworks || savingNetField !== null || !netEnabled}
+                    onClick={() => void handleNetworkPatch({ default_network: net }, 'default_network')}
+                    className={`px-3 py-1 rounded-lg font-mono font-extrabold border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      active
+                        ? 'bg-sky-500 text-white border-sky-400'
+                        : 'bg-[#071124] text-slate-300 border-white/15 hover:border-white/30'
+                    }`}
+                  >
+                    {net}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl bg-[#071124] border border-white/10 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-extrabold text-white flex items-center gap-2">
+                  <span>BNB Smart Chain (BEP20)</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
+                    رسوم منخفضة
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  عناوين تبدأ بـ 0x · عمولة شبكة منخفضة جداً
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={networkSettings.bep20_enabled}
+                disabled={!canManageNetworks || savingNetField !== null}
+                onClick={() =>
+                  void handleNetworkPatch(
+                    { bep20_enabled: !networkSettings.bep20_enabled },
+                    'bep20_enabled'
+                  )
+                }
+                dir="ltr"
+                className={`relative w-12 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                  networkSettings.bep20_enabled ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                    networkSettings.bep20_enabled ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                >
+                  {savingNetField === 'bep20_enabled' && (
+                    <Loader2 className="w-3 h-3 animate-spin text-slate-700" />
+                  )}
+                </span>
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#071124] border border-white/10 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-extrabold text-white">TRON (TRC20)</div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  عناوين تبدأ بحرف T · الشبكة الكلاسيكية
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={networkSettings.trc20_enabled}
+                disabled={!canManageNetworks || savingNetField !== null}
+                onClick={() =>
+                  void handleNetworkPatch(
+                    { trc20_enabled: !networkSettings.trc20_enabled },
+                    'trc20_enabled'
+                  )
+                }
+                dir="ltr"
+                className={`relative w-12 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                  networkSettings.trc20_enabled ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                    networkSettings.trc20_enabled ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                >
+                  {savingNetField === 'trc20_enabled' && (
+                    <Loader2 className="w-3 h-3 animate-spin text-slate-700" />
+                  )}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {networkSettings.bep20_enabled &&
+            !wallets.some((w) => w.network === 'BEP20' && w.is_active) && (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>
+                  شبكة BNB (BEP20) مفعّلة، ولكن لا توجد محفظة استقبال BEP20 نشطة بعد — أضف محفظة BEP20 بالأسفل لاستقبال طلبات البيع عليها.
+                </span>
+              </div>
+            )}
+          {networkSettings.trc20_enabled &&
+            !wallets.some((w) => w.network === 'TRC20' && w.is_active) && (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>
+                  شبكة TRON (TRC20) مفعّلة، ولكن لا توجد محفظة استقبال TRC20 نشطة حالياً.
+                </span>
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* Platform Wallets Section (BEP20 / TRC20) */}
       <div className="tl-glass-card rounded-2xl p-5 space-y-4">
-        <h2 className="text-base font-extrabold text-white">محافظ المنصة (TRON TRC20 + QR Code)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-white">
+            محافظ استقبال المنصة (BEP20 / TRC20 + QR Code)
+          </h2>
+          <span className="text-[11px] text-slate-400">
+            يمكن تفعيل محفظة استقبال واحدة لكل شبكة بشكل مستقل
+          </span>
+        </div>
         {wallets.length === 0 ? (
           <p className="text-xs text-slate-400 py-4 text-center">لا توجد محافظ مضافة حالياً.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {wallets.map((w) => (
-              <div key={w.id} className="rounded-2xl bg-[#071124] border border-white/10 p-3.5 text-xs flex items-center gap-3">
-                {w.qr_code_url && (
-                  <img src={w.qr_code_url} alt={w.label} className="w-16 h-16 rounded-xl bg-white p-1 shrink-0" referrerPolicy="no-referrer" />
-                )}
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="font-bold text-white flex items-center justify-between gap-2">
-                    <span className="truncate">{w.label}</span>
-                    <span className="text-[#10F5A6]">TRC20</span>
-                  </div>
-                  <p dir="ltr" className="font-mono text-[11px] text-slate-300 break-all">
-                    {w.address}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => activateWallet(w)}
-                      className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 ${
-                        w.is_active ? 'bg-emerald-500/20 text-[#10F5A6]' : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {w.is_active && <Check className="w-3 h-3" />}
-                      <span>{w.is_active ? 'المحفظة النشطة' : 'تعيين كنشطة'}</span>
-                    </button>
-
-                    {confirmDeleteWalletId === w.id ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={deletingWalletId === w.id}
-                          onClick={() => deleteWallet(w.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-bold inline-flex items-center gap-1 disabled:opacity-60"
-                        >
-                          {deletingWalletId === w.id && <Loader2 className="w-3 h-3 animate-spin" />}
-                          <span>تأكيد الحذف</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteWalletId(null)}
-                          className="px-2 py-1 rounded-lg bg-white/10 text-slate-300"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-                    ) : (
+            {wallets.map((w) => {
+              const isBep = w.network === 'BEP20';
+              return (
+                <div
+                  key={w.id}
+                  className={`rounded-2xl bg-[#071124] border p-3.5 text-xs flex items-center gap-3 ${
+                    w.is_active ? 'border-[#10F5A6]/40' : 'border-white/10'
+                  }`}
+                >
+                  {w.qr_code_url && (
+                    <img
+                      src={w.qr_code_url}
+                      alt={w.label}
+                      className="w-16 h-16 rounded-xl bg-white p-1 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-bold text-white flex items-center justify-between gap-2">
+                      <span className="truncate">{w.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono text-[10px] font-extrabold ${
+                          isBep
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-emerald-500/20 text-[#10F5A6]'
+                        }`}
+                      >
+                        {w.network}
+                      </span>
+                    </div>
+                    <p dir="ltr" className="font-mono text-[11px] text-slate-300 break-all">
+                      {w.address}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          setConfirmDeleteWalletId(w.id);
-                          setErr('');
-                        }}
-                        className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 transition"
+                        onClick={() => activateWallet(w)}
+                        className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          w.is_active
+                            ? 'bg-emerald-500/20 text-[#10F5A6]'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>حذف</span>
+                        {w.is_active && <Check className="w-3 h-3" />}
+                        <span>
+                          {w.is_active ? `النشطة لـ ${w.network}` : `تعيين كنشطة لـ ${w.network}`}
+                        </span>
                       </button>
-                    )}
+
+                      {confirmDeleteWalletId === w.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingWalletId === w.id}
+                            onClick={() => deleteWallet(w.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                          >
+                            {deletingWalletId === w.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>تأكيد الحذف</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteWalletId(null)}
+                            className="px-2 py-1 rounded-lg bg-white/10 text-slate-300"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteWalletId(w.id);
+                            setErr('');
+                          }}
+                          className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
-        <form onSubmit={addWallet} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-white/10 text-xs">
+        <form
+          onSubmit={addWallet}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-white/10 text-xs"
+        >
+          <select
+            value={newWallet.network}
+            onChange={(e) =>
+              setNewWallet({ ...newWallet, network: e.target.value as CryptoNetwork })
+            }
+            className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white font-bold"
+          >
+            <option value="BEP20">BNB Smart Chain (BEP20)</option>
+            <option value="TRC20">TRON (TRC20)</option>
+          </select>
           <input
             type="text"
             required
             value={newWallet.label}
             onChange={(e) => setNewWallet({ ...newWallet, label: e.target.value })}
-            placeholder="اسم المحفظة (مثال: محفظة الاستقبال 2)"
+            placeholder={`اسم المحفظة (مثال: محفظة ${newWallet.network})`}
             className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
           />
           <input
@@ -812,16 +1047,20 @@ export function AdminPaymentsWalletsTab({
             dir="ltr"
             value={newWallet.address}
             onChange={(e) => setNewWallet({ ...newWallet, address: e.target.value })}
-            placeholder="T... (TRON TRC20 Address)"
+            placeholder={
+              newWallet.network === 'BEP20'
+                ? '0x... (BNB BEP20 Address)'
+                : 'T... (TRON TRC20 Address)'
+            }
             className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white font-mono"
           />
           <button
             type="submit"
             disabled={busy}
-            className="rounded-xl bg-sky-500 text-white font-extrabold px-4 py-2 inline-flex items-center justify-center gap-1.5"
+            className="rounded-xl bg-sky-500 text-white font-extrabold px-4 py-2 inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة محفظة TRON</span>
+            <span>إضافة محفظة {newWallet.network}</span>
           </button>
         </form>
       </div>

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getUserDailyLimitSummary } from '@/lib/limits';
 import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
 import { isValidTxHash, verifyOrigin } from '@/lib/security';
+import type { CryptoNetwork } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
   if (!verifyOrigin(req)) {
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       usdtAmount?: number | string;
+      network?: string;
       platformWalletId?: string;
       txHash?: string;
       recipientFullName?: string;
@@ -33,10 +35,12 @@ export async function POST(req: NextRequest) {
       idempotencyKey?: string;
     };
 
-    const [rates, siteContent, userOrders] = await Promise.all([
+    const [rates, siteContent, userOrders, networkSettings, wallets] = await Promise.all([
       db.getExchangeRates(),
       db.getSiteContent(),
       db.listOrders({ userId: user.id, limit: 200 }),
+      db.getNetworkControlSettings(),
+      db.listPlatformWallets(true),
     ]);
     if (siteContent.maintenance_mode) {
       return NextResponse.json(
@@ -78,15 +82,81 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const txHash = (body.txHash || '').trim();
-    if (!isValidTxHash(txHash)) {
+    if (!networkSettings.bep20_enabled && !networkSettings.trc20_enabled) {
       return NextResponse.json(
-        { error: 'معرف المعاملة (Transaction Hash) غير صالح — يجب أن يتكون من 64 خانة ست عشرية' },
+        { error: 'جميع شبكات الاستقبال متوقفة مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+
+    const rawRequestedNet = body.network ? body.network.trim().toUpperCase() : '';
+    if (rawRequestedNet && rawRequestedNet !== 'BEP20' && rawRequestedNet !== 'TRC20') {
+      return NextResponse.json(
+        { error: 'يرجى اختيار شبكة صالحة (BEP20 أو TRC20)' },
         { status: 400 }
       );
     }
 
-    const duplicateHash = await db.getOrderByTxHash(txHash);
+    const matchedById = body.platformWalletId
+      ? wallets.find((w) => w.id === body.platformWalletId)
+      : undefined;
+
+    let network: CryptoNetwork;
+    if (rawRequestedNet === 'BEP20' || rawRequestedNet === 'TRC20') {
+      network = rawRequestedNet;
+    } else if (matchedById) {
+      network = matchedById.network === 'BEP20' ? 'BEP20' : 'TRC20';
+    } else {
+      network = networkSettings.default_network;
+      if (network === 'BEP20' && !networkSettings.bep20_enabled) network = 'TRC20';
+      if (network === 'TRC20' && !networkSettings.trc20_enabled) network = 'BEP20';
+    }
+
+    if (network === 'BEP20' && !networkSettings.bep20_enabled) {
+      return NextResponse.json(
+        { error: 'استقبال USDT عبر شبكة BNB Smart Chain (BEP20) متوقف مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+    if (network === 'TRC20' && !networkSettings.trc20_enabled) {
+      return NextResponse.json(
+        { error: 'استقبال USDT عبر شبكة TRON (TRC20) متوقف مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+
+    const activeWallet =
+      (matchedById && matchedById.network === network ? matchedById : undefined) ||
+      wallets.find((w) => w.network === network);
+    if (!activeWallet) {
+      return NextResponse.json(
+        {
+          error:
+            network === 'BEP20'
+              ? 'لا توجد محفظة استقبال نشطة على شبكة BNB Smart Chain (BEP20) حالياً'
+              : 'لا توجد محفظة استقبال نشطة على شبكة TRON (TRC20) حالياً',
+        },
+        { status: 400 }
+      );
+    }
+
+    const rawTxHash = (body.txHash || '').trim();
+    const txHash = network === 'BEP20' ? rawTxHash.toLowerCase() : rawTxHash;
+    if (!isValidTxHash(txHash, network)) {
+      return NextResponse.json(
+        {
+          error:
+            network === 'BEP20'
+              ? 'معرف المعاملة (TX Hash) على شبكة BEP20 غير صالح — يجب أن يبدأ بـ 0x ويتكون من 64 خانة ست عشرية'
+              : 'معرف المعاملة (Transaction Hash) على شبكة TRON غير صالح — يجب أن يتكون من 64 خانة ست عشرية',
+        },
+        { status: 400 }
+      );
+    }
+
+    const duplicateHash =
+      (await db.getOrderByTxHash(txHash)) ||
+      (rawTxHash !== txHash ? await db.getOrderByTxHash(rawTxHash) : null);
     if (duplicateHash) {
       return NextResponse.json(
         { error: 'معرف المعاملة (Transaction Hash) مستخدم مسبقاً في طلب آخر' },
@@ -106,15 +176,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const wallets = await db.listPlatformWallets(true);
-    const activeWallet = wallets.find((w) => w.id === body.platformWalletId) || wallets[0];
-    if (!activeWallet) {
-      return NextResponse.json(
-        { error: 'لا توجد محفظة استقبال نشطة للمنصة حالياً' },
-        { status: 400 }
-      );
-    }
-
     const idempotencyKey = (body.idempotencyKey || '').trim() || `sell-${user.id}-${txHash}`;
     const existing = await db.getOrderByIdempotencyKey(idempotencyKey);
     if (existing) {
@@ -124,6 +185,7 @@ export async function POST(req: NextRequest) {
     // Server-authoritative LYD calculation
     const rateApplied = Number(rates.sell_rate);
     const lydAmount = Math.round(usdtAmount * rateApplied * 1000) / 1000;
+    const networkLabel = network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)';
 
     const order = await db.createOrder({
       idempotency_key: idempotencyKey,
@@ -132,15 +194,15 @@ export async function POST(req: NextRequest) {
       usdt_amount: usdtAmount,
       rate_applied: rateApplied,
       lyd_amount: lydAmount,
-      payment_method: 'tron_trc20',
+      payment_method: network === 'TRC20' ? 'tron_trc20' : null,
       bank_account_id: null,
-      platform_wallet_id: activeWallet.id,
+      platform_wallet_id: network === 'TRC20' ? activeWallet.id : null,
       sender_name: null,
-      sender_bank: null,
+      sender_bank: network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : null,
       transfer_reference: null,
       receipt_url: null,
       customer_wallet_address: activeWallet.address,
-      network: 'TRC20',
+      network,
       tx_hash: txHash,
       recipient_full_name: recipientFullName,
       recipient_bank: recipientBank,
@@ -158,7 +220,7 @@ export async function POST(req: NextRequest) {
       templateKey: 'order_created',
       type: 'order_updates',
       fallbackTitle: `تم استلام طلب البيع #${order.order_number}`,
-      fallbackBody: `طلب بيع ${order.usdt_amount} USDT بقيمة ${order.lyd_amount} د.ل قيد المراجعة الإدارية.`,
+      fallbackBody: `طلب بيع ${order.usdt_amount} USDT (${networkLabel}) بقيمة ${order.lyd_amount} د.ل قيد المراجعة الإدارية.`,
       vars: {
         order_number: order.order_number,
         order_type: 'بيع USDT',
@@ -172,7 +234,7 @@ export async function POST(req: NextRequest) {
     await notifyAllAdmins({
       templateKey: 'admin_new_order',
       fallbackTitle: `طلب بيع جديد #${order.order_number}`,
-      fallbackBody: `وصل طلب بيع ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر شبكة TRON — العميل: ${user.full_name}.`,
+      fallbackBody: `وصل طلب بيع ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر شبكة ${networkLabel} — العميل: ${user.full_name}.`,
       vars: {
         order_number: order.order_number,
         order_type: 'بيع USDT',

@@ -42,6 +42,7 @@ import {
   type EnrichedWalletTopupRequest,
   type ExchangeRates,
   type LedgerEntry,
+  type NetworkControlSettings,
   type NotificationTemplate,
   type PaymentAccount,
   type PlatformWallet,
@@ -113,6 +114,12 @@ export function AdminDashboard() {
   const [orders, setOrders] = useState<EnrichedOrder[]>([]);
   const [walletTopups, setWalletTopups] = useState<EnrichedWalletTopupRequest[]>([]);
   const [walletSettings, setWalletSettings] = useState<WalletControlSettings | null>(null);
+  const [networkSettings, setNetworkSettings] = useState<NetworkControlSettings>({
+    bep20_enabled: true,
+    trc20_enabled: true,
+    default_network: 'BEP20',
+    updated_at: '',
+  });
   const [walletStats, setWalletStats] = useState<{
     pendingTopupsCount: number;
     completedTopupsTotalLyd: number;
@@ -138,7 +145,14 @@ export function AdminDashboard() {
   const [rolesList, setRolesList] = useState<RoleSummary[]>([]);
   const [adminPushNote, setAdminPushNote] = useState('');
   const [togglingField, setTogglingField] = useState<
-    'buy_enabled' | 'sell_enabled' | 'wallet_topup_enabled' | 'wallet_buy_only' | null
+    | 'buy_enabled'
+    | 'sell_enabled'
+    | 'wallet_topup_enabled'
+    | 'wallet_buy_only'
+    | 'bep20_enabled'
+    | 'trc20_enabled'
+    | 'default_network'
+    | null
   >(null);
   const [toggleFeedback, setToggleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -193,7 +207,11 @@ export function AdminDashboard() {
       if (perms.has('overview')) {
         tasks.push(
           fetch('/api/admin/overview', { cache: 'no-store' }).then(async (res) => {
-            if (res.ok) setOverview(await res.json());
+            if (res.ok) {
+              const ov = (await res.json()) as AdminOverviewData;
+              setOverview(ov);
+              if (ov.networkSettings) setNetworkSettings(ov.networkSettings);
+            }
           }),
           fetch(`/api/admin/analytics?range=${analyticsRangeRef.current}`, { cache: 'no-store' }).then(
             async (res) => {
@@ -206,6 +224,16 @@ export function AdminDashboard() {
         tasks.push(
           fetch('/api/admin/orders', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) setOrders(((await res.json()) as { orders: EnrichedOrder[] }).orders || []);
+          })
+        );
+      }
+      if (perms.has('overview') || perms.has('orders') || perms.has('rates') || perms.has('payments')) {
+        tasks.push(
+          fetch('/api/admin/networks', { cache: 'no-store' }).then(async (res) => {
+            if (res.ok) {
+              const nd = (await res.json()) as { settings?: NetworkControlSettings };
+              if (nd.settings) setNetworkSettings(nd.settings);
+            }
           })
         );
       }
@@ -645,6 +673,56 @@ export function AdminDashboard() {
     }
   };
 
+  const handleToggleNetwork = async (
+    patch: Partial<Pick<NetworkControlSettings, 'bep20_enabled' | 'trc20_enabled' | 'default_network'>>,
+    field: 'bep20_enabled' | 'trc20_enabled' | 'default_network'
+  ) => {
+    if (!actor || (!actor.permissions.includes('rates') && !actor.permissions.includes('payments'))) {
+      return;
+    }
+    setTogglingField(field);
+    setToggleFeedback(null);
+    try {
+      const res = await fetch('/api/admin/networks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json()) as { settings?: NetworkControlSettings; error?: string };
+      if (!res.ok || !data.settings) {
+        setToggleFeedback({
+          type: 'err',
+          text: data.error || 'تعذر تحديث إعدادات شبكات التحويل',
+        });
+        return;
+      }
+      setNetworkSettings(data.settings);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              networkSettings: data.settings,
+            }
+          : prev
+      );
+      const feedbackText =
+        field === 'bep20_enabled'
+          ? data.settings.bep20_enabled
+            ? 'تم تفعيل شبكة BNB Smart Chain (BEP20) بنجاح.'
+            : 'تم إيقاف شبكة BNB Smart Chain (BEP20) مؤقتاً.'
+          : field === 'trc20_enabled'
+            ? data.settings.trc20_enabled
+              ? 'تم تفعيل شبكة TRON (TRC20) بنجاح.'
+              : 'تم إيقاف شبكة TRON (TRC20) مؤقتاً.'
+            : `تم تعيين شبكة ${data.settings.default_network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)'} كشبكة افتراضية للعملاء.`;
+      setToggleFeedback({ type: 'ok', text: feedbackText });
+    } catch {
+      setToggleFeedback({ type: 'err', text: 'تعذر الاتصال بالخادم لتحديث إعدادات الشبكات.' });
+    } finally {
+      setTogglingField(null);
+    }
+  };
+
   if (checkingAuth) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-[#040B1A]">
@@ -846,6 +924,9 @@ export function AdminDashboard() {
     walletSettings?.wallet_topup_enabled ?? overview?.walletSettings?.wallet_topup_enabled ?? true;
   const walletBuyOnly =
     walletSettings?.wallet_buy_only ?? overview?.walletSettings?.wallet_buy_only ?? true;
+  const effectiveNetworkSettings = overview?.networkSettings ?? networkSettings;
+  const canManageNetworks =
+    actor.permissions.includes('rates') || actor.permissions.includes('payments');
   const effectiveAdminDevicesCount = Math.max(totalAdminPushSubs, serverSubscribedCount, myAdminPushSubs);
   const bellBadgeCount = unreadAlertsCount > 0 ? unreadAlertsCount : pendingOrdersBadge + pendingTopupsBadge;
 
@@ -1240,12 +1321,15 @@ export function AdminDashboard() {
               sellEnabled={sellEnabled}
               walletTopupEnabled={walletTopupEnabled}
               walletBuyOnly={walletBuyOnly}
+              networkSettings={effectiveNetworkSettings}
               canEditRates={actor.permissions.includes('rates')}
+              canManageNetworks={canManageNetworks}
               canViewOrders={actor.permissions.includes('orders')}
               togglingField={togglingField}
               toggleFeedback={toggleFeedback}
               onToggleTrade={handleToggleTrade}
               onToggleWalletSetting={handleToggleWalletSetting}
+              onToggleNetwork={handleToggleNetwork}
               onViewAllOrders={() => setActiveTab('orders')}
               onViewWalletTopups={() => setActiveTab('wallet_topups')}
               onInspectOrder={(orderId) => {
@@ -1298,6 +1382,9 @@ export function AdminDashboard() {
             <AdminPaymentsWalletsTab
               accounts={accounts}
               wallets={wallets}
+              networkSettings={effectiveNetworkSettings}
+              canManageNetworks={canManageNetworks}
+              onToggleNetwork={handleToggleNetwork}
               onReload={reloadCurrentActorData}
             />
           )}

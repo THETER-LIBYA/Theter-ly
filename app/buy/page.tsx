@@ -25,6 +25,7 @@ export default async function BuyPage() {
     userOrders,
     walletBalance,
     walletSettings,
+    networkSettings,
   ] = await Promise.all([
     getOrRefreshRates(false),
     db.listPaymentAccounts(true),
@@ -33,6 +34,7 @@ export default async function BuyPage() {
     db.listOrders({ userId: user.id, limit: 200 }),
     db.getUserWalletBalance(user.id),
     db.getWalletControlSettings(),
+    db.getNetworkControlSettings(),
   ]);
 
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
@@ -93,6 +95,7 @@ export default async function BuyPage() {
           dailyLimit={dailyLimit}
           walletBalance={walletBalance}
           walletSettings={walletSettings}
+          networkSettings={networkSettings}
         />
       )}
     </AppShell>

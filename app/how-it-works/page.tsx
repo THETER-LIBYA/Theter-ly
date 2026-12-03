@@ -32,8 +32,8 @@ const BUY_STEPS = [
   },
   {
     step: '03',
-    title: 'إرفاق الإيصال وعنوان TRON',
-    desc: 'أدخل اسم المحوّل والمصرف والرقم المرجعي وأرفق صورة الإيصال مع عنوان محفظة TRON (TRC20) الخاصة بك.',
+    title: 'تحديد الشبكة وعنوان الاستلام',
+    desc: 'أدخل اسم المحوّل والمصرف والرقم المرجعي وأرفق صورة الإيصال مع اختيار الشبكة (BEP20 أو TRC20) وعنوان محفظتك.',
   },
   {
     step: '04',
@@ -51,7 +51,7 @@ const SELL_STEPS = [
   {
     step: '02',
     title: 'الإرسال إلى محفظة المنصة',
-    desc: 'انسخ عنوان محفظة المنصة أو امسح رمز QR وأرسل الكمية حصراً عبر شبكة TRON (TRC20).',
+    desc: 'اختر الشبكة المناسبة (BNB Smart Chain BEP20 الأقل رسوماً أو TRON TRC20)، وانسخ عنوان المنصة وأرسل الكمية.',
   },
   {
     step: '03',
@@ -117,7 +117,7 @@ export default async function HowItWorksPage() {
                   </div>
                   <div>
                     <h2 className="text-base font-extrabold text-white">مسار بيع USDT</h2>
-                    <p className="text-[11px] text-sky-300">من محفظة TRON إلى حسابك الليبي</p>
+                    <p className="text-[11px] text-sky-300">من محفظة BEP20 أو TRC20 إلى حسابك الليبي</p>
                   </div>
                 </div>
                 <QrCode className="w-5 h-5 text-slate-500" />

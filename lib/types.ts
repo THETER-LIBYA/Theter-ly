@@ -1,6 +1,7 @@
 export type UserRole = 'user' | 'support' | 'finance' | 'admin' | 'super_admin';
 export type KycStatus = 'unverified' | 'pending' | 'verified' | 'needs_reverification';
 export type OrderType = 'buy' | 'sell';
+export type CryptoNetwork = 'BEP20' | 'TRC20';
 export type PaymentMethod = 'lypay' | 'onepay' | 'bank_transfer' | 'tron_trc20' | 'wallet_lyd';
 export type OrderStatus =
   | 'pending_review'
@@ -85,12 +86,26 @@ export interface PaymentAccount {
 export interface PlatformWallet {
   id: string;
   label: string;
-  network: 'TRC20';
+  network: CryptoNetwork;
   address: string;
   qr_code_url: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface NetworkControlSettings {
+  bep20_enabled: boolean;
+  trc20_enabled: boolean;
+  default_network: CryptoNetwork;
+  updated_at: string;
+}
+
+export interface NetworkStoreState {
+  version: number;
+  settings: NetworkControlSettings;
+  bep20_wallets: PlatformWallet[];
+  updatedAt: string;
 }
 
 export interface Order {
@@ -457,7 +472,7 @@ export const ADMIN_PERMISSIONS_DIRECTORY: AdminPermissionDirectoryItem[] = [
     key: 'orders',
     title: 'إدارة واستعراض الطلبات',
     category: 'العمليات',
-    description: 'الاطلاع على كافة طلبات الشراء والبيع، فحص إيصالات الدفع ومعاملات TRON، واعتماد أو رفض الطلبات.',
+    description: 'الاطلاع على كافة طلبات الشراء والبيع، فحص إيصالات الدفع ومعاملات BNB (BEP20) وTRON (TRC20)، واعتماد أو رفض الطلبات.',
   },
   {
     key: 'rates',
@@ -469,7 +484,7 @@ export const ADMIN_PERMISSIONS_DIRECTORY: AdminPermissionDirectoryItem[] = [
     key: 'payments',
     title: 'إدارة الحسابات المصرفية والمحافظ',
     category: 'المالية',
-    description: 'إضافة وتعديل حسابات المصارف الليبية (LYPay وOnePay والتحويل المصرفي) وعناوين محافظ TRON (TRC20).',
+    description: 'إضافة وتعديل حسابات المصارف الليبية (LYPay وOnePay والتحويل المصرفي) وعناوين محافظ الشبكات (BEP20 وTRC20).',
   },
   {
     key: 'users',

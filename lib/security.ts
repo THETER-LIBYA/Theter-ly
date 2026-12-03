@@ -58,8 +58,27 @@ export function isValidTronAddress(addr: string): boolean {
   return /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(addr.trim());
 }
 
-export function isValidTxHash(hash: string): boolean {
-  return /^[a-fA-F0-9]{64}$/.test(hash.trim());
+export function isValidBep20Address(addr: string): boolean {
+  return /^0x[a-fA-F0-9]{40}$/.test(addr.trim());
+}
+
+export function isValidWalletAddressForNetwork(
+  addr: string,
+  network: 'BEP20' | 'TRC20'
+): boolean {
+  if (network === 'BEP20') return isValidBep20Address(addr);
+  return isValidTronAddress(addr);
+}
+
+export function isValidTxHash(hash: string, network?: 'BEP20' | 'TRC20'): boolean {
+  const trimmed = hash.trim();
+  if (network === 'BEP20') {
+    return /^(0x)?[a-fA-F0-9]{64}$/.test(trimmed);
+  }
+  if (network === 'TRC20') {
+    return /^[a-fA-F0-9]{64}$/.test(trimmed);
+  }
+  return /^(0x)?[a-fA-F0-9]{64}$/.test(trimmed);
 }
 
 export function sanitizeUrl(url: string | null | undefined): string {

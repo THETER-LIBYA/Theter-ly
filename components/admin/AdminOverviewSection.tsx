@@ -26,7 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatNumberEn } from '@/lib/format';
-import type { Order, WalletControlSettings } from '@/lib/types';
+import type { CryptoNetwork, NetworkControlSettings, Order, WalletControlSettings } from '@/lib/types';
 
 export interface DailyActivityPoint {
   date: string;
@@ -60,6 +60,8 @@ export interface AdminOverviewData {
     source: string;
   };
   walletSettings?: WalletControlSettings;
+  networkSettings?: NetworkControlSettings;
+  activeWalletNetworks?: { BEP20: boolean; TRC20: boolean };
   dailyActivity90d?: DailyActivityPoint[];
   dailyStats: Array<{ date: string; usdt: number; count: number; profitLyd: number }>;
   monthlyStats: Array<{ month: string; usdt: number; count: number; profitLyd: number }>;
@@ -80,14 +82,28 @@ interface AdminOverviewSectionProps {
   sellEnabled: boolean;
   walletTopupEnabled: boolean;
   walletBuyOnly: boolean;
+  networkSettings: NetworkControlSettings;
   canEditRates: boolean;
+  canManageNetworks: boolean;
   canViewOrders: boolean;
-  togglingField: 'buy_enabled' | 'sell_enabled' | 'wallet_topup_enabled' | 'wallet_buy_only' | null;
+  togglingField:
+    | 'buy_enabled'
+    | 'sell_enabled'
+    | 'wallet_topup_enabled'
+    | 'wallet_buy_only'
+    | 'bep20_enabled'
+    | 'trc20_enabled'
+    | 'default_network'
+    | null;
   toggleFeedback: { type: 'ok' | 'err'; text: string } | null;
   onToggleTrade: (field: 'buy_enabled' | 'sell_enabled', nextValue: boolean) => Promise<void>;
   onToggleWalletSetting: (
     field: 'wallet_topup_enabled' | 'wallet_buy_only',
     nextValue: boolean
+  ) => Promise<void>;
+  onToggleNetwork: (
+    patch: Partial<Pick<NetworkControlSettings, 'bep20_enabled' | 'trc20_enabled' | 'default_network'>>,
+    field: 'bep20_enabled' | 'trc20_enabled' | 'default_network'
   ) => Promise<void>;
   onViewAllOrders: () => void;
   onViewWalletTopups?: () => void;
@@ -184,12 +200,15 @@ export function AdminOverviewSection({
   sellEnabled,
   walletTopupEnabled,
   walletBuyOnly,
+  networkSettings,
   canEditRates,
+  canManageNetworks,
   canViewOrders,
   togglingField,
   toggleFeedback,
   onToggleTrade,
   onToggleWalletSetting,
+  onToggleNetwork,
   onViewAllOrders,
   onViewWalletTopups,
   onInspectOrder,
@@ -439,6 +458,123 @@ export function AdminOverviewSection({
                   <span>مراجعة الشحن</span>
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Dual-Network Control Strip (BNB BEP20 + TRON TRC20) */}
+          <div className="rounded-xl bg-[#040B1A]/80 border border-white/10 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-white">شبكات التحويل المعتمدة (BEP20 / TRC20)</div>
+              <div className="flex items-center gap-1" dir="ltr">
+                {(['BEP20', 'TRC20'] as CryptoNetwork[]).map((net) => {
+                  const netEnabled =
+                    net === 'BEP20' ? networkSettings.bep20_enabled : networkSettings.trc20_enabled;
+                  const isDefault = networkSettings.default_network === net;
+                  return (
+                    <button
+                      key={net}
+                      type="button"
+                      disabled={!canManageNetworks || togglingField !== null || !netEnabled}
+                      onClick={() => void onToggleNetwork({ default_network: net }, 'default_network')}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        isDefault
+                          ? 'bg-sky-500/25 border-sky-400/50 text-sky-200'
+                          : 'bg-[#081226] border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                      title={`تعيين ${net} كشبكة افتراضية`}
+                    >
+                      {isDefault ? `★ ${net}` : net}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="rounded-lg bg-[#081226] border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-extrabold text-white flex items-center gap-1.5">
+                    <span>BNB (BEP20)</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">
+                      رسوم منخفضة
+                    </span>
+                  </div>
+                  {networkSettings.bep20_enabled &&
+                    overview.activeWalletNetworks &&
+                    !overview.activeWalletNetworks.BEP20 && (
+                      <div className="text-[10px] text-amber-300 mt-0.5">
+                        لا توجد محفظة استقبال BEP20 نشطة
+                      </div>
+                    )}
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={networkSettings.bep20_enabled}
+                  aria-label="تفعيل شبكة BNB BEP20"
+                  disabled={!canManageNetworks || togglingField !== null}
+                  onClick={() =>
+                    void onToggleNetwork(
+                      { bep20_enabled: !networkSettings.bep20_enabled },
+                      'bep20_enabled'
+                    )
+                  }
+                  dir="ltr"
+                  className={`relative w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                    networkSettings.bep20_enabled ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                      networkSettings.bep20_enabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  >
+                    {togglingField === 'bep20_enabled' && (
+                      <Loader2 className="w-2.5 h-2.5 animate-spin text-slate-700" />
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              <div className="rounded-lg bg-[#081226] border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-extrabold text-white">TRON (TRC20)</div>
+                  {networkSettings.trc20_enabled &&
+                    overview.activeWalletNetworks &&
+                    !overview.activeWalletNetworks.TRC20 && (
+                      <div className="text-[10px] text-amber-300 mt-0.5">
+                        لا توجد محفظة استقبال TRC20 نشطة
+                      </div>
+                    )}
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={networkSettings.trc20_enabled}
+                  aria-label="تفعيل شبكة TRON TRC20"
+                  disabled={!canManageNetworks || togglingField !== null}
+                  onClick={() =>
+                    void onToggleNetwork(
+                      { trc20_enabled: !networkSettings.trc20_enabled },
+                      'trc20_enabled'
+                    )
+                  }
+                  dir="ltr"
+                  className={`relative w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                    networkSettings.trc20_enabled ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                      networkSettings.trc20_enabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  >
+                    {togglingField === 'trc20_enabled' && (
+                      <Loader2 className="w-2.5 h-2.5 animate-spin text-slate-700" />
+                    )}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 

@@ -4,7 +4,8 @@ import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getUserDailyLimitSummary } from '@/lib/limits';
 import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
-import { isValidTronAddress, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import { isValidWalletAddressForNetwork, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import type { CryptoNetwork } from '@/lib/types';
 import { roundLyd } from '@/lib/wallet';
 
 export async function POST(req: NextRequest) {
@@ -37,12 +38,13 @@ export async function POST(req: NextRequest) {
       idempotencyKey?: string;
     };
 
-    const [rates, siteContent, userOrders, walletSettings, walletBalance] = await Promise.all([
+    const [rates, siteContent, userOrders, walletSettings, walletBalance, networkSettings] = await Promise.all([
       db.getExchangeRates(),
       db.getSiteContent(),
       db.listOrders({ userId: user.id, limit: 200 }),
       db.getWalletControlSettings(),
       db.getUserWalletBalance(user.id),
+      db.getNetworkControlSettings(),
     ]);
 
     if (siteContent.maintenance_mode) {
@@ -85,17 +87,55 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const walletAddress = (body.customerWalletAddress || '').trim();
-    const network = (body.network || 'TRC20').trim().toUpperCase();
-    if (!isValidTronAddress(walletAddress)) {
+    if (!networkSettings.bep20_enabled && !networkSettings.trc20_enabled) {
       return NextResponse.json(
-        { error: 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة' },
+        { error: 'جميع شبكات التحويل متوقفة مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+
+    const walletAddress = (body.customerWalletAddress || '').trim();
+    const rawNetwork = body.network ? body.network.trim().toUpperCase() : '';
+    let network: CryptoNetwork;
+    if (rawNetwork) {
+      if (rawNetwork !== 'BEP20' && rawNetwork !== 'TRC20') {
+        return NextResponse.json(
+          { error: 'يرجى اختيار شبكة مدعومة: BNB Smart Chain (BEP20) أو TRON (TRC20)' },
+          { status: 400 }
+        );
+      }
+      network = rawNetwork;
+    } else {
+      network = networkSettings.default_network;
+      if (network === 'BEP20' && !networkSettings.bep20_enabled) network = 'TRC20';
+      if (network === 'TRC20' && !networkSettings.trc20_enabled) network = 'BEP20';
+    }
+
+    if (network === 'BEP20' && !networkSettings.bep20_enabled) {
+      return NextResponse.json(
+        { error: 'شبكة BNB Smart Chain (BEP20) متوقفة مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+    if (network === 'TRC20' && !networkSettings.trc20_enabled) {
+      return NextResponse.json(
+        { error: 'شبكة TRON (TRC20) متوقفة مؤقتاً من قبل الإدارة' },
+        { status: 403 }
+      );
+    }
+
+    if (!isValidWalletAddressForNetwork(walletAddress, network)) {
+      return NextResponse.json(
+        {
+          error:
+            network === 'BEP20'
+              ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يجب أن يبدأ بـ 0x ويتكون من 42 خانة'
+              : 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة',
+        },
         { status: 400 }
       );
     }
-    if (network !== 'TRC20') {
-      return NextResponse.json({ error: 'الشبكة المدعومة حالياً هي TRON (TRC20) فقط' }, { status: 400 });
-    }
+    const networkLabel = network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)';
 
     // Server-authoritative LYD calculation
     const rateApplied = Number(rates.buy_rate);
@@ -146,7 +186,7 @@ export async function POST(req: NextRequest) {
         transfer_reference: `WALLET-${Date.now().toString().slice(-6)}`,
         receipt_url: null,
         customer_wallet_address: walletAddress,
-        network: 'TRC20',
+        network,
         tx_hash: null,
         recipient_full_name: null,
         recipient_bank: null,
@@ -212,7 +252,7 @@ export async function POST(req: NextRequest) {
       await notifyAllAdmins({
         templateKey: 'admin_new_order',
         fallbackTitle: `طلب شراء جديد من المحفظة #${order.order_number}`,
-        fallbackBody: `شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل مدفوعة من رصيد المحفظة) — العميل: ${user.full_name}.`,
+        fallbackBody: `شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل مدفوعة من رصيد المحفظة) عبر ${networkLabel} — العميل: ${user.full_name}.`,
         vars: {
           order_number: order.order_number,
           order_type: 'شراء USDT (رصيد المحفظة)',
@@ -286,7 +326,7 @@ export async function POST(req: NextRequest) {
       transfer_reference: transferReference,
       receipt_url: receiptUrl,
       customer_wallet_address: walletAddress,
-      network: 'TRC20',
+      network,
       tx_hash: null,
       recipient_full_name: null,
       recipient_bank: null,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -15,25 +15,62 @@ import {
   QrCode,
   ShieldCheck,
 } from 'lucide-react';
-import type { DailyLimitSummary, ExchangeRates, PlatformWallet, User } from '@/lib/types';
+import type {
+  CryptoNetwork,
+  DailyLimitSummary,
+  ExchangeRates,
+  NetworkControlSettings,
+  PlatformWallet,
+  User,
+} from '@/lib/types';
 
 export function SellOrderForm({
   rates,
   wallets,
   user,
   dailyLimit,
+  networkSettings,
 }: {
   rates: ExchangeRates;
   wallets: PlatformWallet[];
   user: User;
   dailyLimit?: DailyLimitSummary;
+  networkSettings: NetworkControlSettings;
 }) {
   const router = useRouter();
+
+  const enabledNetworks = useMemo<CryptoNetwork[]>(() => {
+    const list: CryptoNetwork[] = [];
+    if (networkSettings.bep20_enabled) list.push('BEP20');
+    if (networkSettings.trc20_enabled) list.push('TRC20');
+    return list;
+  }, [networkSettings.bep20_enabled, networkSettings.trc20_enabled]);
+
+  const initialNetwork: CryptoNetwork = useMemo(() => {
+    const hasWallet = (net: CryptoNetwork) => wallets.some((w) => w.network === net);
+    if (networkSettings.default_network === 'BEP20' && networkSettings.bep20_enabled && hasWallet('BEP20')) {
+      return 'BEP20';
+    }
+    if (networkSettings.default_network === 'TRC20' && networkSettings.trc20_enabled && hasWallet('TRC20')) {
+      return 'TRC20';
+    }
+    const enabledWithWallet = enabledNetworks.find((net) => hasWallet(net));
+    return enabledWithWallet || enabledNetworks[0] || 'TRC20';
+  }, [enabledNetworks, networkSettings, wallets]);
+
+  const [network, setNetwork] = useState<CryptoNetwork>(initialNetwork);
+  const networkWallets = useMemo(
+    () => wallets.filter((w) => w.network === network),
+    [wallets, network]
+  );
+
   const defaultAmount = dailyLimit
     ? Math.max(rates.min_order_usdt, Math.min(100, Math.floor(dailyLimit.remainingUsdt) || rates.min_order_usdt))
     : 100;
   const [usdtAmount, setUsdtAmount] = useState(String(defaultAmount));
-  const [selectedWalletId, setSelectedWalletId] = useState(wallets[0]?.id || '');
+  const [selectedWalletId, setSelectedWalletId] = useState(
+    () => wallets.find((w) => w.network === initialNetwork)?.id || ''
+  );
   const [txHash, setTxHash] = useState('');
   const [recipientFullName, setRecipientFullName] = useState(user.full_name || '');
   const [recipientBank, setRecipientBank] = useState('');
@@ -44,7 +81,9 @@ export function SellOrderForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const activeWallet = wallets.find((w) => w.id === selectedWalletId) || wallets[0] || null;
+  const noNetworksEnabled = enabledNetworks.length === 0;
+  const activeWallet =
+    networkWallets.find((w) => w.id === selectedWalletId) || networkWallets[0] || null;
   const numericUsdt = parseFloat(usdtAmount) || 0;
   const calculatedLyd = Math.round(numericUsdt * Number(rates.sell_rate) * 1000) / 1000;
   const exceedsDailyLimit = dailyLimit ? numericUsdt > dailyLimit.remainingUsdt : false;
@@ -61,6 +100,25 @@ export function SellOrderForm({
     setError('');
     if (!rates.sell_enabled) {
       setError('خدمة بيع USDT متوقفة مؤقتاً');
+      return;
+    }
+    if (noNetworksEnabled) {
+      setError('جميع شبكات الاستقبال متوقفة مؤقتاً من قبل الإدارة');
+      return;
+    }
+    if (!activeWallet) {
+      setError(`لا توجد محفظة استقبال نشطة على شبكة ${network} حالياً`);
+      return;
+    }
+    const cleanHash = txHash.trim();
+    const validHash =
+      network === 'BEP20' ? /^(0x)?[a-fA-F0-9]{64}$/.test(cleanHash) : /^[a-fA-F0-9]{64}$/.test(cleanHash);
+    if (!validHash) {
+      setError(
+        network === 'BEP20'
+          ? 'معرف المعاملة (TX Hash) على شبكة BEP20 غير صالح — يبدأ بـ 0x ويتكون من 64 خانة ست عشرية'
+          : 'معرف المعاملة (Transaction Hash) على شبكة TRON غير صالح — يجب أن يتكون من 64 خانة ست عشرية'
+      );
       return;
     }
     if (dailyLimit && numericUsdt > dailyLimit.remainingUsdt) {
@@ -80,8 +138,9 @@ export function SellOrderForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           usdtAmount: numericUsdt,
-          platformWalletId: activeWallet?.id,
-          txHash,
+          network,
+          platformWalletId: activeWallet.id,
+          txHash: cleanHash,
           recipientFullName,
           recipientBank,
           recipientAccountNumber,
@@ -108,7 +167,7 @@ export function SellOrderForm({
         <div>
           <h1 className="text-xl font-extrabold text-white">بيع USDT مباشر</h1>
           <p className="text-xs text-sky-50 mt-1">
-            أرسل USDT عبر شبكة TRON (TRC20) واستلم المقابل بالدينار الليبي في حسابك المصرفي
+            أرسل USDT عبر الشبكة المتاحة (BNB BEP20 أو TRON TRC20) واستلم المقابل بالدينار في حسابك المصرفي
           </p>
         </div>
         <div className="w-12 h-12 rounded-2xl bg-white text-[#0043BD] flex items-center justify-center shrink-0 shadow-lg">
@@ -218,65 +277,137 @@ export function SellOrderForm({
           </div>
         </div>
 
-        {/* Step 2: Platform TRON Wallet & QR Code */}
+        {/* Step 2: Network Selection + Platform Wallet & QR Code */}
         <div className="tl-glass-card rounded-3xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <QrCode className="w-4 h-4 text-[#10F5A6]" />
-              <span>2. محفظة المنصة (TRON TRC20)</span>
+              <span>2. اختيار الشبكة ومحفظة المنصة</span>
             </h2>
-            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-[#10F5A6]/35 text-[11px] font-bold text-[#10F5A6]">
-              شبكة TRON فقط
-            </span>
+            {!noNetworksEnabled && (
+              <span
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                  network === 'BEP20'
+                    ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                    : 'bg-emerald-500/15 border-[#10F5A6]/35 text-[#10F5A6]'
+                }`}
+              >
+                {network === 'BEP20' ? 'شبكة BNB (BEP20)' : 'شبكة TRON (TRC20)'}
+              </span>
+            )}
           </div>
 
-          {wallets.length > 1 && (
-            <select
-              value={selectedWalletId}
-              onChange={(e) => setSelectedWalletId(e.target.value)}
-              className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-xs text-white"
-            >
-              {wallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {activeWallet ? (
-            <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl bg-[#071124] border border-sky-400/25 p-4">
-              {activeWallet.qr_code_url && (
-                <div className="p-2 rounded-2xl bg-white shrink-0">
-                  <img
-                    src={activeWallet.qr_code_url}
-                    alt={`QR محفظة ${activeWallet.label}`}
-                    className="w-32 h-32 object-contain"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-              )}
-              <div className="flex-1 min-w-0 space-y-2 text-center sm:text-right">
-                <p className="text-xs font-bold text-sky-300">{activeWallet.label}</p>
-                <div
-                  dir="ltr"
-                  data-copyable="true"
-                  className="p-2.5 rounded-xl bg-[#0B1730] border border-white/10 font-mono text-xs text-white break-all"
-                >
-                  {activeWallet.address}
-                </div>
-                <button
-                  type="button"
-                  onClick={copyAddress}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-400/35 text-xs font-bold text-sky-200 hover:bg-sky-500/30 transition"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-[#10F5A6]" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'تم نسخ العنوان' : 'نسخ عنوان المحفظة'}</span>
-                </button>
-              </div>
+          {noNetworksEnabled ? (
+            <div className="rounded-2xl bg-rose-500/15 border border-rose-400/35 p-3.5 text-xs text-rose-200 font-semibold">
+              جميع شبكات الاستقبال متوقفة مؤقتاً من قبل الإدارة. يرجى المحاولة لاحقاً.
             </div>
           ) : (
-            <p className="text-xs text-rose-300">لا توجد محفظة استقبال نشطة حالياً.</p>
+            <>
+              <div className={`grid gap-2.5 ${enabledNetworks.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                {enabledNetworks.includes('BEP20') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNetwork('BEP20');
+                      const nextW = wallets.find((w) => w.network === 'BEP20');
+                      setSelectedWalletId(nextW?.id || '');
+                    }}
+                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                      network === 'BEP20'
+                        ? 'bg-amber-500/15 border-amber-400 text-white'
+                        : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-extrabold">BNB Smart Chain</span>
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#10F5A6]/15 text-[#10F5A6] border border-[#10F5A6]/30">
+                        موصى بها · رسوم شبه مجانية
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                      BEP20 · العنوان يبدأ بـ 0x
+                    </div>
+                  </button>
+                )}
+
+                {enabledNetworks.includes('TRC20') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNetwork('TRC20');
+                      const nextW = wallets.find((w) => w.network === 'TRC20');
+                      setSelectedWalletId(nextW?.id || '');
+                    }}
+                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                      network === 'TRC20'
+                        ? 'bg-emerald-500/15 border-[#10F5A6] text-white'
+                        : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-extrabold">TRON Network</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/10 text-slate-300">
+                        TRC20
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                      TRC20 · العنوان يبدأ بحرف T
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              {networkWallets.length > 1 && (
+                <select
+                  value={activeWallet?.id || ''}
+                  onChange={(e) => setSelectedWalletId(e.target.value)}
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-xs text-white"
+                >
+                  {networkWallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeWallet ? (
+                <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl bg-[#071124] border border-sky-400/25 p-4">
+                  {activeWallet.qr_code_url && (
+                    <div className="p-2 rounded-2xl bg-white shrink-0">
+                      <img
+                        src={activeWallet.qr_code_url}
+                        alt={`QR محفظة ${activeWallet.label}`}
+                        className="w-32 h-32 object-contain"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0 space-y-2 text-center sm:text-right">
+                    <p className="text-xs font-bold text-sky-300">{activeWallet.label}</p>
+                    <div
+                      dir="ltr"
+                      data-copyable="true"
+                      className="p-2.5 rounded-xl bg-[#0B1730] border border-white/10 font-mono text-xs text-white break-all"
+                    >
+                      {activeWallet.address}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyAddress}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-400/35 text-xs font-bold text-sky-200 hover:bg-sky-500/30 transition cursor-pointer"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5 text-[#10F5A6]" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copied ? 'تم نسخ العنوان' : 'نسخ عنوان المحفظة'}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-amber-300 rounded-xl bg-amber-500/10 border border-amber-400/30 p-3">
+                  لا توجد محفظة استقبال نشطة على شبكة {network} حالياً.
+                </p>
+              )}
+            </>
           )}
         </div>
 
@@ -289,7 +420,9 @@ export function SellOrderForm({
 
           <div>
             <label className="block text-xs text-slate-300 mb-1.5">
-              معرف المعاملة (Transaction Hash - 64 خانة) *
+              {network === 'BEP20'
+                ? 'معرف المعاملة (BEP20 TX Hash - يبدأ بـ 0x) *'
+                : 'معرف المعاملة (TRON TX Hash - 64 خانة) *'}
             </label>
             <div className="relative">
               <Hash className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
@@ -299,7 +432,11 @@ export function SellOrderForm({
                 dir="ltr"
                 value={txHash}
                 onChange={(e) => setTxHash(e.target.value.trim())}
-                placeholder="64-character TRON TX Hash"
+                placeholder={
+                  network === 'BEP20'
+                    ? '0x... (66-character BSC TX Hash)'
+                    : '64-character TRON TX Hash'
+                }
                 className="w-full rounded-xl bg-[#071124] border border-white/15 pl-10 pr-3.5 py-2.5 text-xs font-mono text-white text-left focus:outline-none focus:border-sky-400"
               />
             </div>
@@ -374,15 +511,15 @@ export function SellOrderForm({
           <div className="rounded-xl bg-[#071124] border border-white/10 p-3 flex items-center gap-2.5 text-xs text-slate-300">
             <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
             <span>
-              يتم التحقق من وصول المعاملة على شبكة TRON يدوياً بواسطة المشرفين ثم تحويل الدينار الليبي لحسابك المصرفي.
+              يتم التحقق من وصول المعاملة على شبكة {network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)'} يدوياً بواسطة المشرفين ثم تحويل الدينار الليبي لحسابك المصرفي.
             </span>
           </div>
         </div>
 
         <button
           type="submit"
-          disabled={submitting || !rates.sell_enabled}
-          className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-xl hover:brightness-105 disabled:opacity-60 transition"
+          disabled={submitting || !rates.sell_enabled || noNetworksEnabled || !activeWallet}
+          className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-xl hover:brightness-105 disabled:opacity-60 transition cursor-pointer"
         >
           {submitting ? (
             <>

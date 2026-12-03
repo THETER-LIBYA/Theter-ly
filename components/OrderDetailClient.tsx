@@ -205,7 +205,9 @@ export function OrderDetailClient({
             <>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-400">الشبكة:</span>
-                <span className="text-[#10F5A6] font-bold">TRON ({order.network})</span>
+                <span className="text-[#10F5A6] font-bold">
+                  {order.network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)'}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-400">TX Hash:</span>
@@ -275,7 +277,11 @@ export function OrderDetailClient({
                   dir="ltr"
                   value={customerWalletAddress}
                   onChange={(e) => setCustomerWalletAddress(e.target.value)}
-                  placeholder="عنوان محفظة TRON (TRC20)"
+                  placeholder={
+                    order.network === 'BEP20'
+                      ? 'عنوان محفظة BNB Smart Chain (BEP20) — يبدأ بـ 0x'
+                      : 'عنوان محفظة TRON (TRC20) — يبدأ بحرف T'
+                  }
                   className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
                 />
               </div>
@@ -308,7 +314,11 @@ export function OrderDetailClient({
                   dir="ltr"
                   value={customerWalletAddress}
                   onChange={(e) => setCustomerWalletAddress(e.target.value)}
-                  placeholder="عنوان محفظة TRON"
+                  placeholder={
+                    order.network === 'BEP20'
+                      ? 'عنوان محفظة BEP20 (يبدأ بـ 0x)'
+                      : 'عنوان محفظة TRON (TRC20)'
+                  }
                   className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
                 />
                 <label className="flex items-center gap-2 text-xs text-sky-300 cursor-pointer">
@@ -325,7 +335,7 @@ export function OrderDetailClient({
                 dir="ltr"
                 value={txHash}
                 onChange={(e) => setTxHash(e.target.value)}
-                placeholder="Transaction Hash"
+                placeholder={order.network === 'BEP20' ? 'BEP20 TX Hash (0x...)' : 'TRON Transaction Hash'}
                 className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-xs text-white font-mono"
               />
               <input

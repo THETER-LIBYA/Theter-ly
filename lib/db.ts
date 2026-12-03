@@ -11,9 +11,12 @@ import {
   AdminSession,
   AdminStaff,
   AppNotification,
+  CryptoNetwork,
   ExchangeRates,
   KycStatus,
   LedgerEntry,
+  NetworkControlSettings,
+  NetworkStoreState,
   NotificationTemplate,
   Order,
   OrderStatus,
@@ -131,6 +134,7 @@ interface LocalStore {
   linked_admin_push?: LinkedAdminPushMap;
   site_analytics?: SiteAnalyticsStore;
   wallet_state?: WalletStore;
+  network_state?: NetworkStoreState;
 }
 
 const DATA_DIR = getWritableDataDir();
@@ -173,7 +177,7 @@ const DEFAULT_PUBLIC_PAGES = {
     title_ar: 'آلية الشراء والبيع',
     subtitle_ar: 'خطوات واضحة وسريعة لتنفيذ طلباتك بأمان',
     body_ar:
-      'عند شراء USDT: اشحن محفظتك بالدينار الليبي أولاً عبر LYPay أو OnePay وارفع إيصال التحويل لتعزيز رصيدك من الإدارة، ثم نفّذ طلب شراء USDT من رصيد محفظتك مع إدخال عنوان محفظة TRON فقط. عند بيع USDT: أرسل الكمية مباشرة إلى عنوان TRON الخاص بالمنصة، وأدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.',
+      'عند شراء USDT: اشحن محفظتك بالدينار الليبي أولاً عبر LYPay أو OnePay وارفع إيصال التحويل لتعزيز رصيدك من الإدارة، ثم نفّذ طلب شراء USDT من رصيد محفظتك مع إدخال عنوان محفظتك على الشبكة المختارة BNB Smart Chain (BEP20) الموصى بها لرسومها المنخفضة أو TRON (TRC20). عند بيع USDT: أرسل الكمية مباشرة إلى عنوان المنصة على الشبكة المختارة، وأدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.',
     is_visible: true,
   },
   faq: {
@@ -213,7 +217,7 @@ const DEFAULT_PUBLIC_PAGES = {
     title_ar: 'الإفصاحات والمخاطر',
     subtitle_ar: 'إرشادات السلامة المالية وتنبيهات الشبكة والامتثال',
     body_ar:
-      'التعامل في الأصول الرقمية يتطلب الحذر التام عند نسخ عناوين المحافظ واختيار الشبكة الصحيحة (TRON TRC20). التحويلات على البلوكشين غير قابلة للاسترجاع أو الإلغاء، والمنصة لا تقدم استشارات استثمارية بل توفر خدمة تنفيذ مباشر تخضع للمراجعة اليدوية.',
+      'التعامل في الأصول الرقمية يتطلب الحذر التام عند نسخ عناوين المحافظ واختيار الشبكة الصحيحة (BNB Smart Chain BEP20 أو TRON TRC20). التحويلات على البلوكشين غير قابلة للاسترجاع أو الإلغاء، والمنصة لا تقدم استشارات استثمارية بل توفر خدمة تنفيذ مباشر تخضع للمراجعة اليدوية.',
     is_visible: true,
   },
   security: {
@@ -247,8 +251,8 @@ function buildDefaultSeo(): SeoSetting[] {
       slug: 'home',
       title: 'ZarnixPay — شراء وبيع USDT بالدينار الليبي',
       description:
-        'منصة ZarnixPay لشراء وبيع USDT مباشرة عبر LYPay وOnePay وشبكة TRON بأسعار محدثة وأمان وموثوقية عالية.',
-      keywords: 'ZarnixPay, zarnixpay.ly, شراء USDT ليبيا, بيع USDT ليبيا, LYPay, OnePay, سعر الدولار ليبيا',
+        'منصة ZarnixPay لشراء وبيع USDT مباشرة عبر LYPay وOnePay وشبكتي BNB (BEP20) وTRON (TRC20) بأسعار محدثة وأمان وموثوقية عالية.',
+      keywords: 'ZarnixPay, zarnixpay.ly, شراء USDT ليبيا, بيع USDT ليبيا, LYPay, OnePay, BEP20, TRC20',
       schema_type: 'WebSite',
     },
     {
@@ -263,8 +267,8 @@ function buildDefaultSeo(): SeoSetting[] {
       slug: 'how-it-works',
       title: 'آلية الشراء والبيع — ZarnixPay',
       description:
-        'دليل عملي لخطوات شراء وبيع USDT عبر LYPay وOnePay وشبكة TRON TRC20 مع المراجعة اليدوية.',
-      keywords: 'كيف تشتري USDT في ليبيا, بيع USDT دينار ليبي, شبكة TRON TRC20',
+        'دليل عملي لخطوات شراء وبيع USDT عبر LYPay وOnePay وشبكتي BNB Smart Chain (BEP20) وTRON (TRC20) مع المراجعة اليدوية.',
+      keywords: 'كيف تشتري USDT في ليبيا, بيع USDT دينار ليبي, شبكة BEP20, شبكة TRON TRC20',
       schema_type: 'WebPage',
     },
     {
@@ -299,8 +303,8 @@ function buildDefaultSeo(): SeoSetting[] {
     {
       slug: 'risk-disclosure',
       title: 'الإفصاحات والمخاطر — ZarnixPay',
-      description: 'تنبيهات المخاطر المالية وإرشادات التحويل عبر شبكة TRON TRC20 في ZarnixPay.',
-      keywords: 'الإفصاحات والمخاطر, أمان التحويل TRC20',
+      description: 'تنبيهات المخاطر المالية وإرشادات التحويل عبر شبكتي BEP20 وTRC20 في ZarnixPay.',
+      keywords: 'الإفصاحات والمخاطر, أمان التحويل BEP20 TRC20',
       schema_type: 'WebPage',
     },
     {
@@ -432,6 +436,53 @@ function buildDefaultTemplates(): NotificationTemplate[] {
   ];
 }
 
+function createInitialNetworkStore(): NetworkStoreState {
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    settings: {
+      bep20_enabled: true,
+      trc20_enabled: true,
+      default_network: 'BEP20',
+      updated_at: now,
+    },
+    bep20_wallets: [],
+    updatedAt: now,
+  };
+}
+
+function normalizeNetworkStore(raw?: Partial<NetworkStoreState> | null): NetworkStoreState {
+  const base = createInitialNetworkStore();
+  if (!raw || typeof raw !== 'object') return base;
+  const rawSettings = (raw.settings || {}) as Partial<NetworkControlSettings>;
+  const defaultNetwork: CryptoNetwork = rawSettings.default_network === 'TRC20' ? 'TRC20' : 'BEP20';
+  const rawWallets = Array.isArray(raw.bep20_wallets) ? raw.bep20_wallets : [];
+  const bep20Wallets: PlatformWallet[] = rawWallets
+    .filter((w) => w && typeof w.id === 'string' && typeof w.address === 'string')
+    .map((w) => ({
+      id: w.id,
+      label: w.label || 'محفظة BNB Smart Chain (BEP20)',
+      network: 'BEP20',
+      address: w.address,
+      qr_code_url: w.qr_code_url || null,
+      is_active: Boolean(w.is_active),
+      created_at: w.created_at || base.updatedAt,
+      updated_at: w.updated_at || base.updatedAt,
+    }));
+
+  return {
+    version: 1,
+    settings: {
+      bep20_enabled: rawSettings.bep20_enabled !== undefined ? Boolean(rawSettings.bep20_enabled) : true,
+      trc20_enabled: rawSettings.trc20_enabled !== undefined ? Boolean(rawSettings.trc20_enabled) : true,
+      default_network: defaultNetwork,
+      updated_at: rawSettings.updated_at || base.settings.updated_at,
+    },
+    bep20_wallets: bep20Wallets,
+    updatedAt: raw.updatedAt || base.updatedAt,
+  };
+}
+
 function createInitialStore(): LocalStore {
   const now = new Date().toISOString();
   return {
@@ -545,6 +596,7 @@ function createInitialStore(): LocalStore {
     linked_admin_push: {},
     site_analytics: createInitialSiteAnalyticsStore(),
     wallet_state: createInitialWalletStore(),
+    network_state: createInitialNetworkStore(),
   };
 }
 
@@ -1681,29 +1733,47 @@ export const db = {
     writeLocalStore(store);
   },
 
-  // --- Platform Wallets ---
+  // --- Platform Wallets (Dual-Network: TRC20 in platform_wallets + BEP20 in zero-migration __network_state) ---
   async listPlatformWallets(activeOnly = false): Promise<PlatformWallet[]> {
-    let list: PlatformWallet[] = [];
+    let trcList: PlatformWallet[] = [];
     if (isSupabaseConfigured()) {
       let query = getSupabaseAdmin()!.from('platform_wallets').select('*').order('created_at', { ascending: false });
       if (activeOnly) query = query.eq('is_active', true);
       const { data } = await query;
       if (data && data.length > 0) {
-        list = data as PlatformWallet[];
+        trcList = (data as PlatformWallet[]).map((w) => ({
+          ...w,
+          network: w.network === 'BEP20' ? 'BEP20' : 'TRC20',
+        }));
       } else if (activeOnly) {
         const defaults = createInitialStore().platform_wallets;
         await getSupabaseAdmin()!.from('platform_wallets').upsert(defaults);
-        list = defaults;
+        trcList = defaults;
       }
     } else {
-      const all = [...readLocalStore().platform_wallets];
-      list = activeOnly ? all.filter((w) => w.is_active) : all;
+      const all = [...readLocalStore().platform_wallets].map((w) => ({
+        ...w,
+        network: (w.network === 'BEP20' ? 'BEP20' : 'TRC20') as CryptoNetwork,
+      }));
+      trcList = activeOnly ? all.filter((w) => w.is_active) : all;
     }
-    return Promise.all(list.map(ensureWalletQr));
+
+    const netStore = await this.getNetworkStore();
+    const bepList = activeOnly
+      ? netStore.bep20_wallets.filter((w) => w.is_active)
+      : [...netStore.bep20_wallets];
+
+    const combined = [...bepList, ...trcList].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
+    );
+    return Promise.all(combined.map(ensureWalletQr));
   },
 
-  async savePlatformWallet(wallet: Partial<PlatformWallet> & { label: string; address: string }): Promise<PlatformWallet> {
+  async savePlatformWallet(
+    wallet: Partial<PlatformWallet> & { label: string; address: string; network?: CryptoNetwork }
+  ): Promise<PlatformWallet> {
     const now = new Date().toISOString();
+    const targetNetwork: CryptoNetwork = wallet.network === 'BEP20' ? 'BEP20' : 'TRC20';
     let qrCodeUrl = wallet.qr_code_url || null;
     if (!qrCodeUrl) {
       qrCodeUrl = await QRCode.toDataURL(wallet.address, {
@@ -1712,38 +1782,123 @@ export const db = {
         color: { dark: '#050B18', light: '#FFFFFF' },
       });
     }
+
+    if (targetNetwork === 'BEP20') {
+      // Ensure wallet isn't duplicated inside platform_wallets table if converted from TRC20
+      if (wallet.id) {
+        if (isSupabaseConfigured()) {
+          await getSupabaseAdmin()!.from('orders').update({ platform_wallet_id: null }).eq('platform_wallet_id', wallet.id);
+          await getSupabaseAdmin()!.from('platform_wallets').delete().eq('id', wallet.id);
+        } else {
+          const local = readLocalStore();
+          if (local.platform_wallets.some((w) => w.id === wallet.id)) {
+            local.platform_wallets = local.platform_wallets.filter((w) => w.id !== wallet.id);
+            writeLocalStore(local);
+          }
+        }
+      }
+
+      return this.mutateNetworkStore((netStore) => {
+        const idx = wallet.id ? netStore.bep20_wallets.findIndex((w) => w.id === wallet.id) : -1;
+        const makeActive = Boolean(wallet.is_active);
+        if (makeActive) {
+          netStore.bep20_wallets = netStore.bep20_wallets.map((w) =>
+            wallet.id && w.id === wallet.id ? w : { ...w, is_active: false }
+          );
+        }
+
+        if (idx !== -1) {
+          const updated: PlatformWallet = {
+            ...netStore.bep20_wallets[idx],
+            label: wallet.label,
+            network: 'BEP20',
+            address: wallet.address,
+            qr_code_url: qrCodeUrl,
+            is_active: makeActive,
+            updated_at: now,
+          };
+          netStore.bep20_wallets[idx] = updated;
+          return updated;
+        }
+
+        const created: PlatformWallet = {
+          id: wallet.id || crypto.randomUUID(),
+          label: wallet.label,
+          network: 'BEP20',
+          address: wallet.address,
+          qr_code_url: qrCodeUrl,
+          is_active: makeActive,
+          created_at: now,
+          updated_at: now,
+        };
+        netStore.bep20_wallets.unshift(created);
+        return created;
+      });
+    }
+
+    // Target network is TRC20
     if (wallet.id) {
+      await this.mutateNetworkStore((netStore) => {
+        netStore.bep20_wallets = netStore.bep20_wallets.filter((w) => w.id !== wallet.id);
+      });
+
       if (isSupabaseConfigured()) {
         if (wallet.is_active) {
-          await getSupabaseAdmin()!.from('platform_wallets').update({ is_active: false }).neq('id', wallet.id);
+          await getSupabaseAdmin()!
+            .from('platform_wallets')
+            .update({ is_active: false })
+            .eq('network', 'TRC20')
+            .neq('id', wallet.id);
         }
-        const { data, error } = await getSupabaseAdmin()!
+        const { data: existingRow } = await getSupabaseAdmin()!
           .from('platform_wallets')
-          .update({ ...wallet, qr_code_url: qrCodeUrl, network: 'TRC20', updated_at: now })
+          .select('id')
           .eq('id', wallet.id)
-          .select()
-          .single();
-        if (error) throw new Error(error.message);
-        return data as PlatformWallet;
+          .maybeSingle();
+
+        if (existingRow) {
+          const { data, error } = await getSupabaseAdmin()!
+            .from('platform_wallets')
+            .update({
+              label: wallet.label,
+              address: wallet.address,
+              qr_code_url: qrCodeUrl,
+              network: 'TRC20',
+              is_active: wallet.is_active ?? false,
+              updated_at: now,
+            })
+            .eq('id', wallet.id)
+            .select()
+            .single();
+          if (error) throw new Error(error.message);
+          return data as PlatformWallet;
+        }
+      } else {
+        const store = readLocalStore();
+        if (wallet.is_active) {
+          store.platform_wallets = store.platform_wallets.map((w) =>
+            w.network === 'TRC20' ? { ...w, is_active: false } : w
+          );
+        }
+        const idx = store.platform_wallets.findIndex((w) => w.id === wallet.id);
+        if (idx !== -1) {
+          store.platform_wallets[idx] = {
+            ...store.platform_wallets[idx],
+            label: wallet.label,
+            address: wallet.address,
+            qr_code_url: qrCodeUrl,
+            network: 'TRC20',
+            is_active: wallet.is_active ?? false,
+            updated_at: now,
+          };
+          writeLocalStore(store);
+          return store.platform_wallets[idx];
+        }
       }
-      const store = readLocalStore();
-      if (wallet.is_active) {
-        store.platform_wallets = store.platform_wallets.map((w) => ({ ...w, is_active: false }));
-      }
-      const idx = store.platform_wallets.findIndex((w) => w.id === wallet.id);
-      if (idx === -1) throw new Error('Wallet not found');
-      store.platform_wallets[idx] = {
-        ...store.platform_wallets[idx],
-        ...wallet,
-        qr_code_url: qrCodeUrl,
-        network: 'TRC20',
-        updated_at: now,
-      };
-      writeLocalStore(store);
-      return store.platform_wallets[idx];
     }
+
     const created: PlatformWallet = {
-      id: crypto.randomUUID(),
+      id: wallet.id || crypto.randomUUID(),
       label: wallet.label,
       network: 'TRC20',
       address: wallet.address,
@@ -1754,7 +1909,11 @@ export const db = {
     };
     if (isSupabaseConfigured()) {
       if (created.is_active) {
-        await getSupabaseAdmin()!.from('platform_wallets').update({ is_active: false }).neq('id', created.id);
+        await getSupabaseAdmin()!
+          .from('platform_wallets')
+          .update({ is_active: false })
+          .eq('network', 'TRC20')
+          .neq('id', created.id);
       }
       const { data, error } = await getSupabaseAdmin()!.from('platform_wallets').insert(created).select().single();
       if (error) throw new Error(error.message);
@@ -1762,7 +1921,9 @@ export const db = {
     }
     const store = readLocalStore();
     if (created.is_active) {
-      store.platform_wallets = store.platform_wallets.map((w) => ({ ...w, is_active: false }));
+      store.platform_wallets = store.platform_wallets.map((w) =>
+        w.network === 'TRC20' ? { ...w, is_active: false } : w
+      );
     }
     store.platform_wallets.push(created);
     writeLocalStore(store);
@@ -1770,6 +1931,15 @@ export const db = {
   },
 
   async deletePlatformWallet(id: string): Promise<void> {
+    const removedFromBep20 = await this.mutateNetworkStore((netStore) => {
+      const before = netStore.bep20_wallets.length;
+      netStore.bep20_wallets = netStore.bep20_wallets.filter((w) => w.id !== id);
+      return netStore.bep20_wallets.length !== before;
+    });
+    if (removedFromBep20) {
+      return;
+    }
+
     if (isSupabaseConfigured()) {
       const sb = getSupabaseAdmin()!;
       const { error: unlinkErr } = await sb
@@ -4265,6 +4435,105 @@ export const db = {
       }
 
       return { balance: updatedBalance, transaction: tx };
+    });
+  },
+
+  // --- Internal Network Store (BEP20 & TRC20 Settings + BEP20 Wallets — Zero Migration) ---
+  async getNetworkStore(): Promise<NetworkStoreState> {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      return normalizeNetworkStore(pages.__network_state as Partial<NetworkStoreState> | undefined);
+    }
+    return normalizeNetworkStore(readLocalStore().network_state);
+  },
+
+  async saveNetworkStore(store: NetworkStoreState): Promise<void> {
+    const snapshot: NetworkStoreState = {
+      ...store,
+      updatedAt: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      await this.getSiteContent();
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const existingPages = ((data?.public_pages_json || {}) as Record<string, unknown>);
+      const mergedPages = {
+        ...DEFAULT_PUBLIC_PAGES,
+        ...existingPages,
+        __network_state: snapshot,
+      };
+      const { error } = await sb
+        .from('site_content')
+        .update({ public_pages_json: mergedPages, updated_at: snapshot.updatedAt })
+        .eq('id', 'default');
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const local = readLocalStore();
+    local.network_state = snapshot;
+    writeLocalStore(local);
+  },
+
+  async mutateNetworkStore<T>(fn: (store: NetworkStoreState) => Promise<T> | T): Promise<T> {
+    const g = globalThis as unknown as { __zarnixNetworkMutex?: Promise<unknown> };
+    const prev = g.__zarnixNetworkMutex || Promise.resolve();
+    let result!: T;
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const store = await this.getNetworkStore();
+        result = await fn(store);
+        await this.saveNetworkStore(store);
+      });
+    g.__zarnixNetworkMutex = run;
+    await run;
+    return result;
+  },
+
+  async getNetworkControlSettings(): Promise<NetworkControlSettings> {
+    const store = await this.getNetworkStore();
+    return store.settings;
+  },
+
+  async updateNetworkControlSettings(
+    patch: Partial<NetworkControlSettings>
+  ): Promise<NetworkControlSettings> {
+    return this.mutateNetworkStore((store) => {
+      const now = new Date().toISOString();
+      const nextBep20 =
+        patch.bep20_enabled !== undefined ? Boolean(patch.bep20_enabled) : store.settings.bep20_enabled;
+      const nextTrc20 =
+        patch.trc20_enabled !== undefined ? Boolean(patch.trc20_enabled) : store.settings.trc20_enabled;
+      let nextDefault: CryptoNetwork =
+        patch.default_network === 'TRC20'
+          ? 'TRC20'
+          : patch.default_network === 'BEP20'
+            ? 'BEP20'
+            : store.settings.default_network;
+
+      if (nextDefault === 'BEP20' && !nextBep20 && nextTrc20) {
+        nextDefault = 'TRC20';
+      } else if (nextDefault === 'TRC20' && !nextTrc20 && nextBep20) {
+        nextDefault = 'BEP20';
+      }
+
+      store.settings = {
+        bep20_enabled: nextBep20,
+        trc20_enabled: nextTrc20,
+        default_network: nextDefault,
+        updated_at: now,
+      };
+      return store.settings;
     });
   },
 };

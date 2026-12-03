@@ -180,7 +180,7 @@ export function LoginClient({
             {isHomeGate ? `أهلاً بك في ${appName}` : `تسجيل الدخول — ${appName}`}
           </h1>
           <p className="text-xs text-slate-300 leading-relaxed">
-            منصتك المباشرة لشراء وبيع عملة USDT مقابل الدينار عبر التحويلات المصرفية وشبكة TRON بإشراف فوري وموثوق.
+            منصتك المباشرة لشراء وبيع عملة USDT مقابل الدينار عبر التحويلات المصرفية وشبكتي BNB (BEP20) وTRON (TRC20) بإشراف فوري وموثوق.
           </p>
         </div>
 

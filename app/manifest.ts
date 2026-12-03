@@ -10,7 +10,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     id: '/',
     name: content.app_name_ar === content.app_name_en ? content.app_name_ar : `${content.app_name_ar} | ${content.app_name_en}`,
     short_name: (content.app_name_en || content.app_name_ar || 'ZarnixPay').slice(0, 12),
-    description: `${content.tagline_ar} — منصة ZarnixPay لشراء وبيع USDT بالدينار الليبي مباشرة عبر LYPay وOnePay وشبكة TRON.`,
+    description: `${content.tagline_ar} — منصة ZarnixPay لشراء وبيع USDT بالدينار الليبي مباشرة عبر LYPay وOnePay وشبكتي BNB (BEP20) وTRON (TRC20).`,
     start_url: '/',
     scope: '/',
     display: 'standalone',

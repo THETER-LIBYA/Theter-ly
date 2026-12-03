@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'overview');
   if (!check.ok) return check.response;
 
-  const [users, orders, ledger, rates, auditLogs, adminPushSubs, walletStore] = await Promise.all([
+  const [users, orders, ledger, rates, auditLogs, adminPushSubs, walletStore, networkSettings, activeWallets] = await Promise.all([
     db.listUsers(),
     db.listOrders({ limit: 1000 }),
     db.listLedgerEntries(500),
@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
     db.listAuditLogs(20),
     db.listAdminPushSubscriptions(),
     db.getWalletStore(),
+    db.getNetworkControlSettings(),
+    db.listPlatformWallets(true),
   ]);
 
   const pendingTopupsCount = walletStore.topups.filter((t) =>
@@ -140,6 +142,11 @@ export async function GET(req: NextRequest) {
       totalUserBalancesLyd,
     },
     walletSettings: walletStore.settings,
+    networkSettings,
+    activeWalletNetworks: {
+      BEP20: activeWallets.some((w) => w.network === 'BEP20'),
+      TRC20: activeWallets.some((w) => w.network === 'TRC20'),
+    },
     rates: {
       buy_enabled: Boolean(rates.buy_enabled),
       sell_enabled: Boolean(rates.sell_enabled),

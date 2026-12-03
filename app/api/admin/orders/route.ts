@@ -25,12 +25,22 @@ export async function GET(req: NextRequest) {
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
 
-  const enriched = orders.map((order) => ({
-    ...order,
-    user: userMap.get(order.user_id) || null,
-    bank_account: order.bank_account_id ? accountMap.get(order.bank_account_id) || null : null,
-    platform_wallet: order.platform_wallet_id ? walletMap.get(order.platform_wallet_id) || null : null,
-  }));
+  const enriched = orders.map((order) => {
+    const orderNet = order.network === 'BEP20' ? 'BEP20' : 'TRC20';
+    const matchedWallet = order.platform_wallet_id
+      ? walletMap.get(order.platform_wallet_id) || null
+      : order.type === 'sell' && order.customer_wallet_address
+        ? wallets.find(
+            (w) => w.address === order.customer_wallet_address && w.network === orderNet
+          ) || null
+        : null;
+    return {
+      ...order,
+      user: userMap.get(order.user_id) || null,
+      bank_account: order.bank_account_id ? accountMap.get(order.bank_account_id) || null : null,
+      platform_wallet: matchedWallet,
+    };
+  });
 
   return NextResponse.json({ orders: enriched });
 }

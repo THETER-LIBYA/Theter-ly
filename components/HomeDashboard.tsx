@@ -93,7 +93,9 @@ function formatOrderDate(iso: string) {
 }
 
 function formatMethodLabel(order: Order) {
-  if (order.type === 'sell') return 'عبر شبكة TRON';
+  if (order.type === 'sell') {
+    return order.network === 'BEP20' ? 'عبر شبكة BEP20' : 'عبر شبكة TRON';
+  }
   if (isWalletFundedBuyOrder(order)) return 'من رصيد المحفظة';
   if (order.payment_method === 'lypay') return 'من خلال LYPay';
   if (order.payment_method === 'onepay') return 'من خلال OnePay';
@@ -615,7 +617,7 @@ export function HomeDashboard({
           <div className="tl-glass-card rounded-3xl p-5 space-y-4">
             <h2 className="text-base font-extrabold text-white">محفظة دينار للشراء السريع وتداول آمن</h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              اشحن محفظتك بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، واشترِ USDT مباشرة في ثوانٍ على شبكة TRON (TRC20)، مع إبقاء عمليات البيع مباشرة لحسابك المصرفي ومراجعة يدوية دقيقة لكل معاملة.
+              اشحن محفظتك بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، واشترِ USDT مباشرة في ثوانٍ على شبكة BNB Smart Chain (BEP20) أو TRON (TRC20)، مع إبقاء عمليات البيع مباشرة لحسابك المصرفي ومراجعة يدوية دقيقة لكل معاملة.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div className="rounded-2xl bg-[#071124] border border-white/10 p-3">

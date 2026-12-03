@@ -25,8 +25,8 @@ export default async function AboutPage() {
             </div>
             <div className="rounded-2xl bg-[#071124] border border-white/10 p-4">
               <Network className="w-5 h-5 text-[#10F5A6] mx-auto" />
-              <div className="text-lg font-extrabold text-[#10F5A6] mt-1.5 font-mono">TRON TRC20</div>
-              <div className="text-[11px] text-slate-400">الشبكة المعتمدة للتحويل المباشر</div>
+              <div className="text-lg font-extrabold text-[#10F5A6] mt-1.5 font-mono">BEP20 / TRC20</div>
+              <div className="text-[11px] text-slate-400">الشبكات المعتمدة للتحويل المباشر</div>
             </div>
             <div className="rounded-2xl bg-[#071124] border border-white/10 p-4">
               <Wallet className="w-5 h-5 text-sky-400 mx-auto" />

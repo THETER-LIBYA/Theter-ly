@@ -92,19 +92,19 @@
   "exchange_rates": {
     "id": "default",
     "source": "prices_ly",
-    "base_usd_lyd": 11.31,
+    "base_usd_lyd": 11.36,
     "buy_margin": 0.25,
     "sell_margin": -0.25,
-    "buy_rate": 11.56,
-    "sell_rate": 11.06,
+    "buy_rate": 11.61,
+    "sell_rate": 11.11,
     "auto_update_enabled": true,
     "buy_enabled": true,
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "2026-12-03T10:00:01.234Z",
+    "last_fetched_at": "2026-12-03T10:41:08.584Z",
     "updated_by": null,
-    "updated_at": "2026-12-03T10:00:01.234Z",
+    "updated_at": "2026-12-03T10:41:08.584Z",
     "unverified_daily_limit_usdt": 100,
     "verified_daily_limit_usdt": 1000
   },
@@ -598,16 +598,16 @@
       }
     },
     "activeSessions": {
-      "s_353e68e870e84d59851b44d1f6ee4396": {
-        "sessionId": "s_353e68e870e84d59851b44d1f6ee4396",
+      "s_b61b38b2d9b2406881d72ab0226eb0bf": {
+        "sessionId": "s_b61b38b2d9b2406881d72ab0226eb0bf",
         "visitorId": "v_9a9c1f3033ac4f5ea37f0238fc17dfcc",
         "currentPath": "/",
         "source": "google",
         "deviceType": "mobile",
         "os": "android",
         "isPwa": true,
-        "lastSeenAt": "2026-12-03T09:56:23.024Z",
-        "startedAt": "2026-12-03T09:55:24.988Z"
+        "lastSeenAt": "2026-12-03T10:41:08.266Z",
+        "startedAt": "2026-12-03T10:29:08.039Z"
       }
     },
     "recentEvents": [
@@ -623,6 +623,6 @@
         "createdAt": "2026-12-03T08:39:43.413Z"
       }
     ],
-    "updatedAt": "2026-12-03T09:56:23.027Z"
+    "updatedAt": "2026-12-03T10:38:06.118Z"
   }
 }

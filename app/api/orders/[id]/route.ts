@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser, isAdminAuthenticated } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { notifyAllAdmins } from '@/lib/push';
-import { isValidTronAddress, isValidTxHash, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import { isValidTxHash, isValidWalletAddressForNetwork, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import type { CryptoNetwork } from '@/lib/types';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
 
 export async function GET(
@@ -59,6 +60,7 @@ export async function PATCH(
 
   const body = (await req.json()) as Record<string, string | undefined>;
   const patch: Partial<typeof order> = { status: 'pending_review' };
+  const orderNet: CryptoNetwork = order.network === 'BEP20' ? 'BEP20' : 'TRC20';
 
   if (order.type === 'buy') {
     const walletMeta = await db.getWalletOrderMeta(order.id);
@@ -77,21 +79,41 @@ export async function PATCH(
       }
     }
     if (body.customerWalletAddress) {
-      if (!isValidTronAddress(body.customerWalletAddress)) {
-        return NextResponse.json({ error: 'عنوان محفظة TRON غير صالح' }, { status: 400 });
+      if (!isValidWalletAddressForNetwork(body.customerWalletAddress, orderNet)) {
+        return NextResponse.json(
+          {
+            error:
+              orderNet === 'BEP20'
+                ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يبدأ بـ 0x'
+                : 'عنوان محفظة TRON (TRC20) غير صالح — يبدأ بحرف T',
+          },
+          { status: 400 }
+        );
       }
       patch.customer_wallet_address = body.customerWalletAddress.trim();
     }
   } else {
     if (body.txHash) {
-      if (!isValidTxHash(body.txHash)) {
-        return NextResponse.json({ error: 'معرف المعاملة غير صالح' }, { status: 400 });
+      const rawHash = body.txHash.trim();
+      const normalizedHash = orderNet === 'BEP20' ? rawHash.toLowerCase() : rawHash;
+      if (!isValidTxHash(normalizedHash, orderNet)) {
+        return NextResponse.json(
+          {
+            error:
+              orderNet === 'BEP20'
+                ? 'معرف المعاملة (TX Hash) على شبكة BEP20 غير صالح — يبدأ بـ 0x ويتكون من 64 خانة ست عشرية'
+                : 'معرف المعاملة على شبكة TRON غير صالح',
+          },
+          { status: 400 }
+        );
       }
-      const dup = await db.getOrderByTxHash(body.txHash.trim());
+      const dup =
+        (await db.getOrderByTxHash(normalizedHash)) ||
+        (rawHash !== normalizedHash ? await db.getOrderByTxHash(rawHash) : null);
       if (dup && dup.id !== order.id) {
         return NextResponse.json({ error: 'معرف المعاملة مستخدم في طلب آخر' }, { status: 409 });
       }
-      patch.tx_hash = body.txHash.trim();
+      patch.tx_hash = normalizedHash;
     }
     if (body.recipientFullName) patch.recipient_full_name = body.recipientFullName.trim();
     if (body.recipientBank) patch.recipient_bank = body.recipientBank.trim();

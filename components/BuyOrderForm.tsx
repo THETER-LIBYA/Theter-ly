@@ -19,8 +19,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import type {
+  CryptoNetwork,
   DailyLimitSummary,
   ExchangeRates,
+  NetworkControlSettings,
   PaymentAccount,
   User,
   WalletBalanceRecord,
@@ -34,6 +36,7 @@ export function BuyOrderForm({
   dailyLimit,
   walletBalance,
   walletSettings,
+  networkSettings,
 }: {
   rates: ExchangeRates;
   paymentAccounts: PaymentAccount[];
@@ -41,6 +44,7 @@ export function BuyOrderForm({
   dailyLimit?: DailyLimitSummary;
   walletBalance: WalletBalanceRecord;
   walletSettings: WalletControlSettings;
+  networkSettings: NetworkControlSettings;
 }) {
   const router = useRouter();
   const maxAffordableUsdt =
@@ -71,11 +75,25 @@ export function BuyOrderForm({
   const [uploading, setUploading] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
+  const enabledNetworks = useMemo<CryptoNetwork[]>(() => {
+    const list: CryptoNetwork[] = [];
+    if (networkSettings.bep20_enabled) list.push('BEP20');
+    if (networkSettings.trc20_enabled) list.push('TRC20');
+    return list;
+  }, [networkSettings.bep20_enabled, networkSettings.trc20_enabled]);
+
+  const initialNetwork: CryptoNetwork = useMemo(() => {
+    if (networkSettings.default_network === 'BEP20' && networkSettings.bep20_enabled) return 'BEP20';
+    if (networkSettings.default_network === 'TRC20' && networkSettings.trc20_enabled) return 'TRC20';
+    return enabledNetworks[0] || 'BEP20';
+  }, [enabledNetworks, networkSettings]);
+
   const [customerWalletAddress, setCustomerWalletAddress] = useState('');
-  const [network] = useState('TRC20');
+  const [network, setNetwork] = useState<CryptoNetwork>(initialNetwork);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const noNetworksEnabled = enabledNetworks.length === 0;
   const usingWallet = walletSettings.wallet_buy_only || payMode === 'wallet_lyd';
 
   const availableMethods = useMemo(() => {
@@ -133,6 +151,23 @@ export function BuyOrderForm({
 
     if (!rates.buy_enabled) {
       setError('خدمة شراء USDT متوقفة مؤقتاً');
+      return;
+    }
+    if (noNetworksEnabled) {
+      setError('جميع شبكات التحويل متوقفة مؤقتاً من قبل الإدارة');
+      return;
+    }
+    const cleanWallet = customerWalletAddress.trim();
+    const isValidWallet =
+      network === 'BEP20'
+        ? /^0x[a-fA-F0-9]{40}$/.test(cleanWallet)
+        : /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(cleanWallet);
+    if (!isValidWallet) {
+      setError(
+        network === 'BEP20'
+          ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يجب أن يبدأ بـ 0x ويتكون من 42 خانة'
+          : 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة'
+      );
       return;
     }
     if (dailyLimit && numericUsdt > dailyLimit.remainingUsdt) {
@@ -204,7 +239,7 @@ export function BuyOrderForm({
           <h1 className="text-xl font-extrabold text-white">شراء USDT</h1>
           <p className="text-xs text-emerald-50 mt-1">
             {walletSettings.wallet_buy_only
-              ? 'اشترِ USDT مباشرة من رصيد محفظتك في ثوانٍ واستلم على شبكة TRON'
+              ? 'اشترِ USDT مباشرة من رصيد محفظتك في ثوانٍ واستلم على الشبكة التي تختارها'
               : 'اشترِ USDT من رصيد محفظتك أو عبر التحويل المباشر'}
           </p>
         </div>
@@ -564,37 +599,107 @@ export function BuyOrderForm({
           </>
         )}
 
-        {/* Step 2 / 4: Receiving TRON Wallet */}
+        {/* Step 2 / 4: Receiving Network & Wallet Address */}
         <div className="space-y-3 pt-2 border-t border-white/10">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-white flex items-center gap-1.5">
               <Wallet className="w-4 h-4 text-[#10F5A6]" />
-              <span>{usingWallet ? '2. عنوان محفظة TRON لاستلام USDT' : '4. عنوان محفظتك لاستلام USDT'}</span>
+              <span>{usingWallet ? '2. اختيار الشبكة وعنوان الاستلام' : '4. اختيار الشبكة وعنوان محفظتك'}</span>
             </span>
-            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-[#10F5A6]/35 text-[#10F5A6]">
-              TRON (TRC20)
-            </span>
+            {!noNetworksEnabled && (
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg border ${
+                  network === 'BEP20'
+                    ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                    : 'bg-emerald-500/15 border-[#10F5A6]/35 text-[#10F5A6]'
+                }`}
+              >
+                {network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)'}
+              </span>
+            )}
           </div>
 
-          <input
-            type="text"
-            required
-            dir="ltr"
-            value={customerWalletAddress}
-            onChange={(e) => setCustomerWalletAddress(e.target.value)}
-            placeholder="T... (عنوان TRC20 يبدأ بحرف T من 34 خانة)"
-            className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-3 text-sm text-white font-mono"
-          />
+          {noNetworksEnabled ? (
+            <div className="rounded-2xl bg-rose-500/15 border border-rose-400/35 p-3.5 text-xs text-rose-200 font-semibold">
+              جميع شبكات الاستلام متوقفة مؤقتاً من قبل الإدارة. يرجى المحاولة لاحقاً.
+            </div>
+          ) : (
+            <>
+              <div className={`grid gap-2.5 ${enabledNetworks.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                {enabledNetworks.includes('BEP20') && (
+                  <button
+                    type="button"
+                    onClick={() => setNetwork('BEP20')}
+                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                      network === 'BEP20'
+                        ? 'bg-amber-500/15 border-amber-400 text-white'
+                        : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-extrabold">BNB Smart Chain</span>
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#10F5A6]/15 text-[#10F5A6] border border-[#10F5A6]/30">
+                        موصى بها · رسوم شبه مجانية
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                      BEP20 · يبدأ بـ 0x
+                    </div>
+                  </button>
+                )}
 
-          <div className="flex items-center gap-2 text-[11px] text-amber-300">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>تأكد من أن العنوان على شبكة TRON (TRC20) فقط لتفادي فقدان الأموال.</span>
-          </div>
+                {enabledNetworks.includes('TRC20') && (
+                  <button
+                    type="button"
+                    onClick={() => setNetwork('TRC20')}
+                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                      network === 'TRC20'
+                        ? 'bg-emerald-500/15 border-[#10F5A6] text-white'
+                        : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-extrabold">TRON Network</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/10 text-slate-300">
+                        TRC20
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                      TRC20 · يبدأ بحرف T
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              <input
+                type="text"
+                required
+                dir="ltr"
+                value={customerWalletAddress}
+                onChange={(e) => setCustomerWalletAddress(e.target.value)}
+                placeholder={
+                  network === 'BEP20'
+                    ? '0x... (عنوان BEP20 يبدأ بـ 0x من 42 خانة)'
+                    : 'T... (عنوان TRC20 يبدأ بحرف T من 34 خانة)'
+                }
+                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-3 text-sm text-white font-mono"
+              />
+
+              <div className="flex items-center gap-2 text-[11px] text-amber-300">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {network === 'BEP20'
+                    ? 'تأكد من أن العنوان على شبكة BNB Smart Chain (BEP20) فقط لتفادي فقدان الأموال.'
+                    : 'تأكد من أن العنوان على شبكة TRON (TRC20) فقط لتفادي فقدان الأموال.'}
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
         <button
           type="submit"
-          disabled={submitting || uploading || exceedsDailyLimit || insufficientWallet}
+          disabled={submitting || uploading || exceedsDailyLimit || insufficientWallet || noNetworksEnabled}
           className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#10F5A6] hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-lg cursor-pointer"
         >
           {submitting && <Loader2 className="w-4 h-4 animate-spin" />}

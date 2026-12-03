@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { getClientIp, isValidTronAddress, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import { getClientIp, isValidWalletAddressForNetwork, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import type { CryptoNetwork } from '@/lib/types';
 
 export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'payments');
@@ -21,14 +22,29 @@ export async function POST(req: NextRequest) {
   const body = (await req.json()) as {
     id?: string;
     label: string;
+    network?: string;
     address: string;
     qr_code_url?: string | null;
     is_active?: boolean;
   };
 
-  if (!body.label?.trim() || !isValidTronAddress(body.address || '')) {
+  const rawNet = (body.network || 'TRC20').trim().toUpperCase();
+  if (rawNet !== 'BEP20' && rawNet !== 'TRC20') {
     return NextResponse.json(
-      { error: 'يرجى إدخال اسم المحفظة وعنوان TRON (TRC20) صحيح يبدأ بحرف T' },
+      { error: 'يرجى اختيار شبكة صالحة (BEP20 أو TRC20)' },
+      { status: 400 }
+    );
+  }
+  const network: CryptoNetwork = rawNet;
+
+  if (!body.label?.trim() || !isValidWalletAddressForNetwork(body.address || '', network)) {
+    return NextResponse.json(
+      {
+        error:
+          network === 'BEP20'
+            ? 'يرجى إدخال اسم المحفظة وعنوان BNB Smart Chain (BEP20) صحيح يبدأ بـ 0x ويتكون من 42 خانة'
+            : 'يرجى إدخال اسم المحفظة وعنوان TRON (TRC20) صحيح يبدأ بحرف T ويتكون من 34 خانة',
+      },
       { status: 400 }
     );
   }
@@ -37,6 +53,7 @@ export async function POST(req: NextRequest) {
     const saved = await db.savePlatformWallet({
       id: body.id,
       label: body.label.trim(),
+      network,
       address: body.address.trim(),
       qr_code_url: body.qr_code_url ? sanitizeUrl(body.qr_code_url) || null : null,
       is_active: body.is_active ?? false,
@@ -48,7 +65,12 @@ export async function POST(req: NextRequest) {
       action: body.id ? 'WALLET_UPDATED' : 'WALLET_CREATED',
       target_type: 'platform_wallet',
       target_id: saved.id,
-      details_json: { label: saved.label, address: saved.address, is_active: saved.is_active },
+      details_json: {
+        label: saved.label,
+        network: saved.network,
+        address: saved.address,
+        is_active: saved.is_active,
+      },
       ip_address: getClientIp(req),
     });
 

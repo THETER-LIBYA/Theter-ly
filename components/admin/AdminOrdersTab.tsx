@@ -145,6 +145,15 @@ export function AdminOrdersTab({
                         {o.type === 'buy' ? 'شراء' : 'بيع'}
                       </span>
                       <span className="font-mono text-slate-200">#{o.order_number}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                          o.network === 'BEP20'
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : 'bg-emerald-500/15 text-[#10F5A6]'
+                        }`}
+                      >
+                        {o.network === 'BEP20' ? 'BEP20' : 'TRC20'}
+                      </span>
                       <span className="text-[10px] text-slate-400 font-normal">{statusLabel}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">
@@ -392,7 +401,7 @@ function OrderReviewForm({
 
                 {selectedOrder.customer_wallet_address && (
                   <CopyableValue
-                    label="محفظة الاستلام (TRON TRC20)"
+                    label={`محفظة الاستلام (${selectedOrder.network === 'BEP20' ? 'BNB BEP20' : 'TRON TRC20'})`}
                     value={selectedOrder.customer_wallet_address}
                     mono
                     accent="text-[#10F5A6]"
@@ -438,7 +447,7 @@ function OrderReviewForm({
 
                 {selectedOrder.customer_wallet_address && (
                   <CopyableValue
-                    label="محفظة الاستلام (TRON TRC20)"
+                    label={`محفظة الاستلام (${selectedOrder.network === 'BEP20' ? 'BNB BEP20' : 'TRON TRC20'})`}
                     value={selectedOrder.customer_wallet_address}
                     mono
                     accent="text-[#10F5A6]"
@@ -496,7 +505,11 @@ function OrderReviewForm({
                 <Wallet className="w-3.5 h-3.5 text-[#10F5A6]" />
                 <span>الشبكة</span>
               </div>
-              <div className="font-bold text-[#10F5A6]">TRON ({selectedOrder.network})</div>
+              <div className="font-bold text-[#10F5A6]">
+                {selectedOrder.network === 'BEP20'
+                  ? 'BNB Smart Chain (BEP20)'
+                  : 'TRON (TRC20)'}
+              </div>
             </div>
 
             {selectedOrder.platform_wallet && (
