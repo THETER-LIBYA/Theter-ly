@@ -16,15 +16,18 @@ import {
   Headphones,
   Info,
   PauseCircle,
+  PlusCircle,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
   TrendingUp,
   User as UserIcon,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AppShell } from './AppShell';
 import { formatNumberEn, formatTripoliDateParts } from '@/lib/format';
+import { isWalletFundedBuyOrder } from '@/lib/wallet';
 import type { DailyLimitSummary, ExchangeRates, Order, SiteContent, User } from '@/lib/types';
 
 interface HomeDashboardProps {
@@ -34,6 +37,7 @@ interface HomeDashboardProps {
   recentOrders: Order[];
   unreadNotifications: number;
   dailyLimit?: DailyLimitSummary;
+  walletBalanceLyd?: number;
 }
 
 const ORDER_STATUS_META: Record<
@@ -90,6 +94,7 @@ function formatOrderDate(iso: string) {
 
 function formatMethodLabel(order: Order) {
   if (order.type === 'sell') return 'عبر شبكة TRON';
+  if (isWalletFundedBuyOrder(order)) return 'من رصيد المحفظة';
   if (order.payment_method === 'lypay') return 'من خلال LYPay';
   if (order.payment_method === 'onepay') return 'من خلال OnePay';
   return 'تحويل مصرفي';
@@ -102,6 +107,7 @@ export function HomeDashboard({
   recentOrders,
   unreadNotifications,
   dailyLimit,
+  walletBalanceLyd = 0,
 }: HomeDashboardProps) {
   const [rates, setRates] = useState<ExchangeRates>(initialRates);
   const [refreshing, setRefreshing] = useState(false);
@@ -276,6 +282,32 @@ export function HomeDashboard({
             </p>
           </motion.section>
 
+          {/* Wallet Balance & Quick Top-up Strip */}
+          {user && (
+            <div className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/20">
+              <Link href="/wallet" className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-300">رصيد المحفظة المتاح</p>
+                  <p className="text-base font-extrabold text-white tabular-nums leading-tight mt-0.5">
+                    {Number(walletBalanceLyd).toFixed(3)}{' '}
+                    <span className="text-xs font-bold text-[#10F5A6]">د.ل</span>
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/wallet"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-[#10F5A6]/40 text-[#10F5A6] font-extrabold text-xs inline-flex items-center gap-1.5 transition shrink-0"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>شحن المحفظة</span>
+              </Link>
+            </div>
+          )}
+
           {/* Two Primary Action Cards: Buy & Sell USDT */}
           <div className="grid grid-cols-2 gap-3.5">
             {(() => {
@@ -298,7 +330,7 @@ export function HomeDashboard({
                     {siteContent.maintenance_mode
                       ? 'المنصة قيد الصيانة'
                       : rates.buy_enabled
-                        ? 'حول دينارك واستلم USDT'
+                        ? 'اشترِ مباشرة من رصيد محفظتك'
                         : 'الشراء متوقف مؤقتاً'}
                   </p>
                 </>
@@ -536,7 +568,7 @@ export function HomeDashboard({
                   </p>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {user
-                      ? 'يمكنك بدء عملية شراء أو بيع مباشرة دون محفظة داخلية.'
+                      ? 'يمكنك شحن محفظتك بالدينار أو بدء عملية شراء أو بيع USDT الآن.'
                       : 'تحقق برقم هاتفك عبر رمز التحقق لإنشاء ومتابعة طلباتك.'}
                   </p>
                 </div>
@@ -580,9 +612,9 @@ export function HomeDashboard({
         {/* Desktop Companion Panel */}
         <aside className="hidden lg:block lg:col-span-5 space-y-4">
           <div className="tl-glass-card rounded-3xl p-5 space-y-4">
-            <h2 className="text-base font-extrabold text-white">تداول مباشر بدون محفظة داخلية</h2>
+            <h2 className="text-base font-extrabold text-white">محفظة دينار للشراء السريع وتداول آمن</h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              تتم جميع عمليات الشراء والبيع في {siteContent.app_name_ar} مباشرة بين محفظتك على شبكة TRON (TRC20) وحسابك المصرفي عبر LYPay أو OnePay، مع مراجعة يدوية دقيقة لكل معاملة لضمان أعلى درجات الأمان.
+              اشحن محفظتك بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، واشترِ USDT مباشرة في ثوانٍ على شبكة TRON (TRC20)، مع إبقاء عمليات البيع مباشرة لحسابك المصرفي ومراجعة يدوية دقيقة لكل معاملة.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div className="rounded-2xl bg-[#071124] border border-white/10 p-3">

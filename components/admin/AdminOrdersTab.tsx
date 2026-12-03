@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
+import { isWalletFundedBuyOrder } from '@/lib/wallet';
 import type { Order, OrderStatus, PaymentAccount, PlatformWallet, User } from '@/lib/types';
 import { AdminDocumentViewerModal, type ViewerDocument } from './AdminDocumentViewerModal';
 
@@ -32,6 +33,7 @@ const STATUS_OPTS: Array<{ value: OrderStatus; label: string }> = [
 ];
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  wallet_lyd: 'رصيد محفظة ZarnixPay (د.ل)',
   onepay: 'ون باي (OnePay)',
   lypay: 'لي باي (LYPay)',
   bank_transfer: 'تحويل مصرفي مباشر',
@@ -374,51 +376,76 @@ function OrderReviewForm({
         {/* Structured Financial Inspection Grid */}
         {selectedOrder.type === 'buy' ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
-                <div className="text-[11px] text-slate-400">وسيلة الدفع</div>
-                <div className="font-bold text-white">
-                  {PAYMENT_METHOD_LABELS[selectedOrder.payment_method || ''] ||
-                    selectedOrder.payment_method}
+            {isWalletFundedBuyOrder(selectedOrder) ? (
+              <div className="space-y-2.5 text-xs">
+                <div className="rounded-xl bg-emerald-500/10 border border-[#10F5A6]/35 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] text-emerald-200/80">وسيلة الدفع</div>
+                    <div className="font-extrabold text-[#10F5A6] mt-0.5">
+                      مدفوع مسبقاً من رصيد المحفظة الداخلي ({Number(selectedOrder.lyd_amount).toFixed(3)} د.ل)
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#040B1A] border border-[#10F5A6]/30 text-[11px] text-slate-200">
+                    في حال الرفض أو الإلغاء يُرد المبلغ للمحفظة تلقائياً
+                  </span>
                 </div>
-              </div>
 
-              {selectedOrder.bank_account && (
+                {selectedOrder.customer_wallet_address && (
+                  <CopyableValue
+                    label="محفظة الاستلام (TRON TRC20)"
+                    value={selectedOrder.customer_wallet_address}
+                    mono
+                    accent="text-[#10F5A6]"
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">الحساب المستقبِل بالمنصة</div>
-                  <div className="font-bold text-sky-300">
-                    {selectedOrder.bank_account.bank_name} ({selectedOrder.bank_account.account_number})
+                  <div className="text-[11px] text-slate-400">وسيلة الدفع</div>
+                  <div className="font-bold text-white">
+                    {PAYMENT_METHOD_LABELS[selectedOrder.payment_method || ''] ||
+                      selectedOrder.payment_method}
                   </div>
                 </div>
-              )}
 
-              <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
-                <div className="text-[11px] text-slate-400">اسم المحوّل</div>
-                <div className="font-bold text-white">{selectedOrder.sender_name || '—'}</div>
+                {selectedOrder.bank_account && (
+                  <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
+                    <div className="text-[11px] text-slate-400">الحساب المستقبِل بالمنصة</div>
+                    <div className="font-bold text-sky-300">
+                      {selectedOrder.bank_account.bank_name} ({selectedOrder.bank_account.account_number})
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">اسم المحوّل</div>
+                  <div className="font-bold text-white">{selectedOrder.sender_name || '—'}</div>
+                </div>
+
+                <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">المصرف المرسِل</div>
+                  <div className="font-bold text-white">{selectedOrder.sender_bank || '—'}</div>
+                </div>
+
+                {selectedOrder.transfer_reference && (
+                  <CopyableValue
+                    label="رقم مرجع التحويل"
+                    value={selectedOrder.transfer_reference}
+                    mono
+                  />
+                )}
+
+                {selectedOrder.customer_wallet_address && (
+                  <CopyableValue
+                    label="محفظة الاستلام (TRON TRC20)"
+                    value={selectedOrder.customer_wallet_address}
+                    mono
+                    accent="text-[#10F5A6]"
+                  />
+                )}
               </div>
-
-              <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
-                <div className="text-[11px] text-slate-400">المصرف المرسِل</div>
-                <div className="font-bold text-white">{selectedOrder.sender_bank || '—'}</div>
-              </div>
-
-              {selectedOrder.transfer_reference && (
-                <CopyableValue
-                  label="رقم مرجع التحويل"
-                  value={selectedOrder.transfer_reference}
-                  mono
-                />
-              )}
-
-              {selectedOrder.customer_wallet_address && (
-                <CopyableValue
-                  label="محفظة الاستلام (TRON TRC20)"
-                  value={selectedOrder.customer_wallet_address}
-                  mono
-                  accent="text-[#10F5A6]"
-                />
-              )}
-            </div>
+            )}
 
             {/* Inline Receipt Smart Card (never leaves /admin) */}
             {selectedOrder.receipt_url && (

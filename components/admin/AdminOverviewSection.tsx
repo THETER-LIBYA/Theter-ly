@@ -10,6 +10,7 @@ import {
   Bell,
   CheckCircle2,
   Clock,
+  Coins,
   Database,
   Eye,
   Handshake,
@@ -21,10 +22,11 @@ import {
   ShoppingCart,
   TrendingUp,
   Users,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { formatNumberEn } from '@/lib/format';
-import type { Order } from '@/lib/types';
+import type { Order, WalletControlSettings } from '@/lib/types';
 
 export interface DailyActivityPoint {
   date: string;
@@ -47,6 +49,8 @@ export interface AdminOverviewData {
     totalVolumeUsdt: number;
     totalVolumeLyd: number;
     totalMarginProfitLyd: number;
+    pendingTopupsCount?: number;
+    totalUserBalancesLyd?: number;
   };
   rates?: {
     buy_enabled: boolean;
@@ -55,6 +59,7 @@ export interface AdminOverviewData {
     sell_rate: number;
     source: string;
   };
+  walletSettings?: WalletControlSettings;
   dailyActivity90d?: DailyActivityPoint[];
   dailyStats: Array<{ date: string; usdt: number; count: number; profitLyd: number }>;
   monthlyStats: Array<{ month: string; usdt: number; count: number; profitLyd: number }>;
@@ -73,12 +78,19 @@ interface AdminOverviewSectionProps {
   overview: AdminOverviewData;
   buyEnabled: boolean;
   sellEnabled: boolean;
+  walletTopupEnabled: boolean;
+  walletBuyOnly: boolean;
   canEditRates: boolean;
   canViewOrders: boolean;
-  togglingField: 'buy_enabled' | 'sell_enabled' | null;
+  togglingField: 'buy_enabled' | 'sell_enabled' | 'wallet_topup_enabled' | 'wallet_buy_only' | null;
   toggleFeedback: { type: 'ok' | 'err'; text: string } | null;
   onToggleTrade: (field: 'buy_enabled' | 'sell_enabled', nextValue: boolean) => Promise<void>;
+  onToggleWalletSetting: (
+    field: 'wallet_topup_enabled' | 'wallet_buy_only',
+    nextValue: boolean
+  ) => Promise<void>;
   onViewAllOrders: () => void;
+  onViewWalletTopups?: () => void;
   onInspectOrder: (orderId: string) => void;
 }
 
@@ -170,12 +182,16 @@ export function AdminOverviewSection({
   overview,
   buyEnabled,
   sellEnabled,
+  walletTopupEnabled,
+  walletBuyOnly,
   canEditRates,
   canViewOrders,
   togglingField,
   toggleFeedback,
   onToggleTrade,
+  onToggleWalletSetting,
   onViewAllOrders,
+  onViewWalletTopups,
   onInspectOrder,
 }: AdminOverviewSectionProps) {
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('7d');
@@ -332,7 +348,7 @@ export function AdminOverviewSection({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {/* Buy Toggle Tile */}
             <TradingToggleTile
               title="الشراء"
@@ -354,6 +370,76 @@ export function AdminOverviewSection({
               disabled={!canEditRates || togglingField !== null}
               onToggle={() => void onToggleTrade('sell_enabled', !sellEnabled)}
             />
+
+            {/* Wallet Top-up Toggle Tile */}
+            <TradingToggleTile
+              title="شحن المحفظة"
+              subtitle="(LYD Top-Up)"
+              icon={Wallet}
+              enabled={walletTopupEnabled}
+              busy={togglingField === 'wallet_topup_enabled'}
+              disabled={!canEditRates || togglingField !== null}
+              onToggle={() => void onToggleWalletSetting('wallet_topup_enabled', !walletTopupEnabled)}
+            />
+          </div>
+
+          {/* Wallet Buy Mode + Pending Top-ups Quick Strip */}
+          <div className="rounded-xl bg-[#040B1A]/80 border border-white/10 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-white">الشراء عبر رصيد المحفظة فقط</div>
+                <div className="text-[10px] text-slate-400">
+                  {walletBuyOnly
+                    ? 'مفعّل: العميل يشحن المحفظة أولاً ثم يشتري USDT مباشرة'
+                    : 'اختياري: يتيح للعميل الشراء من المحفظة أو بالتحويل المباشر'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={walletBuyOnly}
+                disabled={!canEditRates || togglingField !== null}
+                onClick={() => void onToggleWalletSetting('wallet_buy_only', !walletBuyOnly)}
+                dir="ltr"
+                className={`relative w-12 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                  walletBuyOnly ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                    walletBuyOnly ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                >
+                  {togglingField === 'wallet_buy_only' && (
+                    <Loader2 className="w-3 h-3 animate-spin text-slate-700" />
+                  )}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px]">
+              <div className="flex items-center gap-3 tabular-nums">
+                <span className="text-slate-300">
+                  أرصدة العملاء:{' '}
+                  <strong className="text-[#10F5A6]">
+                    {Number(overview.kpis.totalUserBalancesLyd || 0).toFixed(3)} د.ل
+                  </strong>
+                </span>
+                <span className="text-amber-300 font-bold">
+                  طلبات شحن معلّقة: {overview.kpis.pendingTopupsCount || 0}
+                </span>
+              </div>
+              {canViewOrders && onViewWalletTopups && (
+                <button
+                  type="button"
+                  onClick={onViewWalletTopups}
+                  className="px-2.5 py-1 rounded-lg bg-[#10F5A6]/15 border border-[#10F5A6]/35 text-[#10F5A6] font-bold inline-flex items-center gap-1 hover:bg-[#10F5A6]/25 transition cursor-pointer"
+                >
+                  <Coins className="w-3 h-3" />
+                  <span>مراجعة الشحن</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {!canEditRates ? (
@@ -372,8 +458,9 @@ export function AdminOverviewSection({
             </div>
           ) : (
             <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-white/10">
-              <span>حالة الشراء: {buyEnabled ? 'متاح للعملاء' : 'موقوف حالياً'}</span>
-              <span>حالة البيع: {sellEnabled ? 'متاح للعملاء' : 'موقوف حالياً'}</span>
+              <span>الشراء: {buyEnabled ? 'متاح' : 'موقوف'}</span>
+              <span>البيع: {sellEnabled ? 'متاح' : 'موقوف'}</span>
+              <span>الشحن: {walletTopupEnabled ? 'متاح' : 'موقوف'}</span>
             </div>
           )}
         </section>

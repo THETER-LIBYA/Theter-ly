@@ -65,7 +65,9 @@ export function isValidTxHash(hash: string): boolean {
 export function sanitizeUrl(url: string | null | undefined): string {
   if (!url) return '';
   const trimmed = url.trim();
-  if (trimmed.startsWith('/')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {

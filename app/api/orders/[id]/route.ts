@@ -3,6 +3,7 @@ import { getSessionUser, isAdminAuthenticated } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { notifyAllAdmins } from '@/lib/push';
 import { isValidTronAddress, isValidTxHash, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import { isWalletFundedBuyOrder } from '@/lib/wallet';
 
 export async function GET(
   req: NextRequest,
@@ -60,12 +61,20 @@ export async function PATCH(
   const patch: Partial<typeof order> = { status: 'pending_review' };
 
   if (order.type === 'buy') {
-    if (body.senderName) patch.sender_name = body.senderName.trim();
-    if (body.senderBank) patch.sender_bank = body.senderBank.trim();
-    if (body.transferReference) patch.transfer_reference = body.transferReference.trim();
-    if (body.receiptUrl) {
-      const cleanUrl = sanitizeUrl(body.receiptUrl);
-      if (cleanUrl) patch.receipt_url = cleanUrl;
+    const walletMeta = await db.getWalletOrderMeta(order.id);
+    const isWalletOrder = isWalletFundedBuyOrder(order, walletMeta);
+
+    if (!isWalletOrder) {
+      if (body.senderName) patch.sender_name = body.senderName.trim();
+      if (body.senderBank) patch.sender_bank = body.senderBank.trim();
+      if (body.transferReference) patch.transfer_reference = body.transferReference.trim();
+      if (body.receiptUrl) {
+        const cleanUrl = sanitizeUrl(body.receiptUrl);
+        if (!cleanUrl || !cleanUrl.startsWith('/api/files/receipts/')) {
+          return NextResponse.json({ error: 'رابط الإيصال غير صالح' }, { status: 400 });
+        }
+        patch.receipt_url = cleanUrl;
+      }
     }
     if (body.customerWalletAddress) {
       if (!isValidTronAddress(body.customerWalletAddress)) {

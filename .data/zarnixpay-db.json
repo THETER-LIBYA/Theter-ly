@@ -92,19 +92,19 @@
   "exchange_rates": {
     "id": "default",
     "source": "prices_ly",
-    "base_usd_lyd": 11.17,
+    "base_usd_lyd": 11.31,
     "buy_margin": 0.25,
     "sell_margin": -0.25,
-    "buy_rate": 11.42,
-    "sell_rate": 10.92,
+    "buy_rate": 11.56,
+    "sell_rate": 11.06,
     "auto_update_enabled": true,
     "buy_enabled": true,
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "2026-11-29T08:29:37.542Z",
+    "last_fetched_at": "2026-12-03T09:32:19.800Z",
     "updated_by": null,
-    "updated_at": "2026-11-29T08:29:37.542Z",
+    "updated_at": "2026-12-03T09:32:19.801Z",
     "unverified_daily_limit_usdt": 100,
     "verified_daily_limit_usdt": 1000
   },
@@ -527,5 +527,102 @@
       "created_at": "2026-11-28T16:59:52.234Z"
     }
   ],
-  "user_passkeys": []
+  "user_passkeys": [],
+  "site_analytics": {
+    "version": 1,
+    "totalVisitsAllTime": 1,
+    "totalPageViewsAllTime": 1,
+    "knownVisitorIds": [
+      "v_9a9c1f3033ac4f5ea37f0238fc17dfcc"
+    ],
+    "extraArchivedUniqueVisitors": 0,
+    "pwaInstalledVisitorIds": [],
+    "extraArchivedPwaInstalls": 0,
+    "pwaInstallsByOs": {
+      "android": 0,
+      "ios": 0,
+      "desktop": 0,
+      "other": 0
+    },
+    "referrerDomains": {
+      "aistudio.google.com": 1
+    },
+    "daily": {
+      "2026-12-03": {
+        "date": "2026-12-03",
+        "visits": 1,
+        "pageViews": 1,
+        "pwaVisits": 1,
+        "pwaInstalls": 0,
+        "uniqueVisitorIds": [
+          "v_9a9c1f3033ac4f5ea37f0238fc17dfcc"
+        ],
+        "hourlyVisits": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sources": {
+          "google": 1
+        },
+        "pages": {
+          "/": 1
+        },
+        "devices": {
+          "mobile": 1
+        },
+        "osCounts": {
+          "android": 1
+        }
+      }
+    },
+    "activeSessions": {
+      "s_353e68e870e84d59851b44d1f6ee4396": {
+        "sessionId": "s_353e68e870e84d59851b44d1f6ee4396",
+        "visitorId": "v_9a9c1f3033ac4f5ea37f0238fc17dfcc",
+        "currentPath": "/",
+        "source": "google",
+        "deviceType": "mobile",
+        "os": "android",
+        "isPwa": true,
+        "lastSeenAt": "2026-12-03T09:29:29.746Z",
+        "startedAt": "2026-12-03T09:27:31.536Z"
+      }
+    },
+    "recentEvents": [
+      {
+        "id": "0bddc065-266d-43d2-99ff-94db1986ba95",
+        "type": "visit",
+        "path": "/",
+        "source": "google",
+        "deviceType": "mobile",
+        "os": "android",
+        "isPwa": true,
+        "referrerDomain": "aistudio.google.com",
+        "createdAt": "2026-12-03T08:39:43.413Z"
+      }
+    ],
+    "updatedAt": "2026-12-03T09:29:29.747Z"
+  }
 }

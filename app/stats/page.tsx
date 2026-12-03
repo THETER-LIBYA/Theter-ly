@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   TrendingUp,
+  Wallet,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { requireOnboardedUser } from '@/lib/auth';
@@ -23,11 +24,12 @@ export const metadata: Metadata = {
 
 export default async function StatsPage() {
   const user = await requireOnboardedUser();
-  const [userStats, { rates }, siteContent, notifs] = await Promise.all([
+  const [userStats, { rates }, siteContent, notifs, walletBalance] = await Promise.all([
     db.getUserStats(user.id),
     getOrRefreshRates(false),
     db.getSiteContent(),
     db.listUserNotifications(user.id, 50),
+    db.getUserWalletBalance(user.id),
   ]);
 
   const unread = notifs.filter((n) => !n.is_read).length;
@@ -124,6 +126,24 @@ export default async function StatsPage() {
             <div className="text-xl font-extrabold text-sky-300 tabular-nums mt-1">
               {userStats.totalLydVolume.toFixed(2)} د.ل
             </div>
+          </div>
+
+          <div className="tl-glass-card rounded-2xl p-4 col-span-2 sm:col-span-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs text-slate-400 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-[#10F5A6]" />
+                <span>رصيد محفظتي الحالي بالدينار الليبي</span>
+              </div>
+              <div className="text-xl font-extrabold text-[#10F5A6] tabular-nums mt-1">
+                {Number(walletBalance.balance_lyd).toFixed(3)} د.ل
+              </div>
+            </div>
+            <Link
+              href="/wallet"
+              className="px-4 py-2 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 text-[#10F5A6] text-xs font-extrabold hover:bg-emerald-500/25 transition shrink-0"
+            >
+              إدارة وشحن المحفظة
+            </Link>
           </div>
         </div>
 

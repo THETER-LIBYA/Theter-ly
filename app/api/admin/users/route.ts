@@ -10,14 +10,21 @@ export async function GET(req: NextRequest) {
   if (!check.ok) return check.response;
 
   const q = req.nextUrl.searchParams.get('q')?.trim() || undefined;
-  const [users, orders] = await Promise.all([db.listUsers(q), db.listOrders({ limit: 500 })]);
+  const [users, orders, balancesMap] = await Promise.all([
+    db.listUsers(q),
+    db.listOrders({ limit: 500 }),
+    db.getAllWalletBalancesMap(),
+  ]);
 
   const enriched = users.map((u) => {
     const userOrders = orders.filter((o) => o.user_id === u.id);
+    const w = balancesMap[u.id];
     return {
       ...u,
       ordersCount: userOrders.length,
       recentOrders: userOrders.slice(0, 5),
+      walletBalanceLyd: Number(w?.balance_lyd || 0),
+      totalDepositedLyd: Number(w?.total_deposited_lyd || 0),
     };
   });
 

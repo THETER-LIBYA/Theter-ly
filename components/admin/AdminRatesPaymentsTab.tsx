@@ -3,22 +3,25 @@
 import React, { useState } from 'react';
 import { Check, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
-import type { ExchangeRates, PaymentAccount, PlatformWallet } from '@/lib/types';
+import type { ExchangeRates, PaymentAccount, PlatformWallet, WalletControlSettings } from '@/lib/types';
 
 export function AdminRatesTab({
   rates: initialRates,
+  walletSettings: initialWalletSettings,
   onReload,
 }: {
   rates: ExchangeRates;
+  walletSettings?: WalletControlSettings | null;
   onReload: () => void;
 }) {
   const [msg, setMsg] = useState('');
-  const syncKey = `${initialRates.last_fetched_at}-${initialRates.source}-${initialRates.buy_rate}-${initialRates.sell_rate}-${initialRates.buy_enabled}-${initialRates.sell_enabled}-${initialRates.min_order_usdt}-${initialRates.max_order_usdt}-${initialRates.unverified_daily_limit_usdt}-${initialRates.verified_daily_limit_usdt}`;
+  const syncKey = `${initialRates.last_fetched_at}-${initialRates.source}-${initialRates.buy_rate}-${initialRates.sell_rate}-${initialRates.buy_enabled}-${initialRates.sell_enabled}-${initialRates.min_order_usdt}-${initialRates.max_order_usdt}-${initialRates.unverified_daily_limit_usdt}-${initialRates.verified_daily_limit_usdt}-${initialWalletSettings?.updated_at || ''}`;
 
   return (
     <RatesEditorBody
       key={syncKey}
       initialRates={initialRates}
+      initialWalletSettings={initialWalletSettings}
       msg={msg}
       setMsg={setMsg}
       onReload={onReload}
@@ -28,18 +31,30 @@ export function AdminRatesTab({
 
 function RatesEditorBody({
   initialRates,
+  initialWalletSettings,
   msg,
   setMsg,
   onReload,
 }: {
   initialRates: ExchangeRates;
+  initialWalletSettings?: WalletControlSettings | null;
   msg: string;
   setMsg: (val: string) => void;
   onReload: () => void;
 }) {
   const [rates, setRates] = useState(initialRates);
+  const [walletSettings, setWalletSettings] = useState<WalletControlSettings>(
+    initialWalletSettings || {
+      wallet_topup_enabled: true,
+      wallet_buy_only: true,
+      min_topup_lyd: 50,
+      max_topup_lyd: 50000,
+      updated_at: new Date().toISOString(),
+    }
+  );
   const [notifyUsers, setNotifyUsers] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingWallet, setSavingWallet] = useState(false);
 
   const saveRates = async (syncNow = false) => {
     setSaving(true);
@@ -274,11 +289,124 @@ function RatesEditorBody({
           type="button"
           onClick={() => saveRates(false)}
           disabled={saving}
-          className="px-6 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center gap-2"
+          className="px-6 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center gap-2 cursor-pointer"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>حفظ إعدادات التسعير</span>
         </button>
+      </div>
+
+      {/* Wallet & Top-Up Controls Section */}
+      <div className="pt-4 mt-2 border-t border-white/15 space-y-4">
+        <div>
+          <h3 className="text-sm font-extrabold text-white">إعدادات المحفظة وآلية الشراء</h3>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            التحكم الكامل في شحن المحافظ بالدينار الليبي وإلزامية الشراء عبر رصيد المحفظة
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#071124] border border-white/15 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={walletSettings.wallet_topup_enabled}
+              onChange={(e) =>
+                setWalletSettings({ ...walletSettings, wallet_topup_enabled: e.target.checked })
+              }
+              className="accent-[#10F5A6]"
+            />
+            <div>
+              <span className="text-white font-bold block">تفعيل استقبال طلبات شحن المحفظة</span>
+              <span className="text-[11px] text-slate-400">السماح للعملاء بإرسال إيصالات شحن LYD</span>
+            </div>
+          </label>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#071124] border border-white/15 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={walletSettings.wallet_buy_only}
+              onChange={(e) =>
+                setWalletSettings({ ...walletSettings, wallet_buy_only: e.target.checked })
+              }
+              className="accent-sky-400"
+            />
+            <div>
+              <span className="text-white font-bold block">الشراء حصرياً من رصيد المحفظة</span>
+              <span className="text-[11px] text-slate-400">
+                عند التفعيل، يشتري العميل من رصيده المشحون بدون رفع إيصال عند الشراء
+              </span>
+            </div>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="block text-slate-300 mb-1">أقل مبلغ لشحن المحفظة (د.ل)</label>
+            <input
+              type="number"
+              min={1}
+              dir="ltr"
+              value={walletSettings.min_topup_lyd}
+              onChange={(e) =>
+                setWalletSettings({ ...walletSettings, min_topup_lyd: Number(e.target.value) })
+              }
+              className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-white tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-300 mb-1">أعلى مبلغ لشحن المحفظة (د.ل)</label>
+            <input
+              type="number"
+              min={10}
+              dir="ltr"
+              value={walletSettings.max_topup_lyd}
+              onChange={(e) =>
+                setWalletSettings({ ...walletSettings, max_topup_lyd: Number(e.target.value) })
+              }
+              className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-white tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={savingWallet}
+            onClick={async () => {
+              setSavingWallet(true);
+              setMsg('');
+              try {
+                const res = await fetch('/api/admin/wallet', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    wallet_topup_enabled: walletSettings.wallet_topup_enabled,
+                    wallet_buy_only: walletSettings.wallet_buy_only,
+                    min_topup_lyd: Number(walletSettings.min_topup_lyd),
+                    max_topup_lyd: Number(walletSettings.max_topup_lyd),
+                  }),
+                });
+                const data = (await res.json()) as {
+                  settings?: WalletControlSettings;
+                  error?: string;
+                };
+                if (res.ok && data.settings) {
+                  setWalletSettings(data.settings);
+                  setMsg('تم حفظ إعدادات المحفظة والشحن بنجاح.');
+                  onReload();
+                } else {
+                  setMsg(data.error || 'تعذر حفظ إعدادات المحفظة');
+                }
+              } finally {
+                setSavingWallet(false);
+              }
+            }}
+            className="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-xs inline-flex items-center gap-2 cursor-pointer"
+          >
+            {savingWallet && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>حفظ إعدادات المحفظة والشحن</span>
+          </button>
+        </div>
       </div>
     </div>
   );

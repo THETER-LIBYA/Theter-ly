@@ -1,9 +1,11 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getUserDailyLimitSummary } from '@/lib/limits';
 import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
 import { isValidTronAddress, sanitizeUrl, verifyOrigin } from '@/lib/security';
+import { roundLyd } from '@/lib/wallet';
 
 export async function POST(req: NextRequest) {
   if (!verifyOrigin(req)) {
@@ -24,7 +26,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       usdtAmount?: number | string;
-      paymentMethod?: 'lypay' | 'onepay' | 'bank_transfer';
+      paymentMethod?: 'wallet_lyd' | 'lypay' | 'onepay' | 'bank_transfer';
       bankAccountId?: string;
       senderName?: string;
       senderBank?: string;
@@ -35,11 +37,14 @@ export async function POST(req: NextRequest) {
       idempotencyKey?: string;
     };
 
-    const [rates, siteContent, userOrders] = await Promise.all([
+    const [rates, siteContent, userOrders, walletSettings, walletBalance] = await Promise.all([
       db.getExchangeRates(),
       db.getSiteContent(),
       db.listOrders({ userId: user.id, limit: 200 }),
+      db.getWalletControlSettings(),
+      db.getUserWalletBalance(user.id),
     ]);
+
     if (siteContent.maintenance_mode) {
       return NextResponse.json(
         { error: siteContent.maintenance_message || 'المنصة تحت الصيانة حالياً' },
@@ -80,7 +85,158 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const paymentMethod = body.paymentMethod;
+    const walletAddress = (body.customerWalletAddress || '').trim();
+    const network = (body.network || 'TRC20').trim().toUpperCase();
+    if (!isValidTronAddress(walletAddress)) {
+      return NextResponse.json(
+        { error: 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة' },
+        { status: 400 }
+      );
+    }
+    if (network !== 'TRC20') {
+      return NextResponse.json({ error: 'الشبكة المدعومة حالياً هي TRON (TRC20) فقط' }, { status: 400 });
+    }
+
+    // Server-authoritative LYD calculation
+    const rateApplied = Number(rates.buy_rate);
+    const lydAmount = roundLyd(usdtAmount * rateApplied);
+
+    const requestedMethod = body.paymentMethod;
+    const payFromWallet =
+      walletSettings.wallet_buy_only ||
+      !requestedMethod ||
+      requestedMethod === 'wallet_lyd';
+
+    if (payFromWallet) {
+      const idempotencyKey =
+        (body.idempotencyKey || '').trim() || `buy-wallet-${user.id}-${crypto.randomUUID()}`;
+      const existing = await db.getOrderByIdempotencyKey(idempotencyKey);
+      if (existing) {
+        return NextResponse.json({ ok: true, order: existing, deduplicated: true });
+      }
+
+      const currentBalanceLyd = roundLyd(walletBalance.balance_lyd);
+      if (currentBalanceLyd < lydAmount) {
+        const shortfallLyd = roundLyd(lydAmount - currentBalanceLyd);
+        return NextResponse.json(
+          {
+            error: `رصيد محفظتك الحالي (${currentBalanceLyd.toFixed(3)} د.ل) غير كافٍ لشراء ${usdtAmount} USDT (المطلوب ${lydAmount.toFixed(3)} د.ل). يرجى شحن المحفظة بمبلغ ${shortfallLyd.toFixed(3)} د.ل على الأقل أولاً.`,
+            code: 'INSUFFICIENT_WALLET_BALANCE',
+            requiredLyd: lydAmount,
+            currentBalanceLyd,
+            shortfallLyd,
+          },
+          { status: 400 }
+        );
+      }
+
+      // Create order first, then perform atomic mutex wallet debit (rollback-cancel if raced)
+      const order = await db.createOrder({
+        idempotency_key: idempotencyKey,
+        user_id: user.id,
+        type: 'buy',
+        usdt_amount: usdtAmount,
+        rate_applied: rateApplied,
+        lyd_amount: lydAmount,
+        payment_method: null,
+        bank_account_id: null,
+        platform_wallet_id: null,
+        sender_name: user.full_name,
+        sender_bank: 'ZarnixPay Wallet',
+        transfer_reference: `WALLET-${Date.now().toString().slice(-6)}`,
+        receipt_url: null,
+        customer_wallet_address: walletAddress,
+        network: 'TRC20',
+        tx_hash: null,
+        recipient_full_name: null,
+        recipient_bank: null,
+        recipient_account_number: null,
+        recipient_iban: null,
+        status: 'pending_review',
+        admin_notes: null,
+        outbound_transfer_ref: null,
+        outbound_proof_url: null,
+        reviewed_by: null,
+      });
+
+      const debit = await db.debitUserWalletForBuyOrder({
+        userId: user.id,
+        amountLyd: lydAmount,
+        orderId: order.id,
+        orderNumber: order.order_number,
+      });
+
+      if (!debit.ok) {
+        await db.updateOrder(
+          order.id,
+          {
+            status: 'cancelled',
+            admin_notes: 'ملغي تلقائياً لعدم كفاية رصيد المحفظة أثناء التنفيذ المتزامن.',
+          },
+          {
+            fromStatus: 'pending_review',
+            toStatus: 'cancelled',
+            changedBy: user.id,
+            note: 'إلغاء تلقائي لعدم كفاية رصيد المحفظة',
+          }
+        );
+        const shortfallLyd = roundLyd(Math.max(0, lydAmount - debit.currentBalanceLyd));
+        return NextResponse.json(
+          {
+            error: `رصيد محفظتك الحالي (${debit.currentBalanceLyd.toFixed(3)} د.ل) غير كافٍ. يرجى شحن المحفظة أولاً.`,
+            code: 'INSUFFICIENT_WALLET_BALANCE',
+            requiredLyd: lydAmount,
+            currentBalanceLyd: debit.currentBalanceLyd,
+            shortfallLyd,
+          },
+          { status: 400 }
+        );
+      }
+
+      await dispatchNotification({
+        userId: user.id,
+        templateKey: 'order_created',
+        type: 'order_updates',
+        fallbackTitle: `تم استلام طلب الشراء #${order.order_number}`,
+        fallbackBody: `تم خصم ${order.lyd_amount} د.ل من رصيد محفظتك لشراء ${order.usdt_amount} USDT (رصيدك المتبقي: ${debit.balanceAfterLyd.toFixed(3)} د.ل). جارٍ إرسال USDT لمحفظتك.`,
+        vars: {
+          order_number: order.order_number,
+          order_type: 'شراء USDT من المحفظة',
+          usdt_amount: order.usdt_amount,
+          lyd_amount: order.lyd_amount,
+        },
+        orderId: order.id,
+        actionUrl: `/orders/${order.id}`,
+      });
+
+      await notifyAllAdmins({
+        templateKey: 'admin_new_order',
+        fallbackTitle: `طلب شراء جديد من المحفظة #${order.order_number}`,
+        fallbackBody: `شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل مدفوعة من رصيد المحفظة) — العميل: ${user.full_name}.`,
+        vars: {
+          order_number: order.order_number,
+          order_type: 'شراء USDT (رصيد المحفظة)',
+          usdt_amount: order.usdt_amount,
+          lyd_amount: order.lyd_amount,
+          customer_name: user.full_name,
+          customer_phone: user.phone,
+        },
+        orderId: order.id,
+        actionUrl: `/admin?tab=orders&orderId=${order.id}`,
+      }).catch(() => undefined);
+
+      return NextResponse.json(
+        {
+          ok: true,
+          order,
+          walletBalanceAfterLyd: debit.balanceAfterLyd,
+        },
+        { status: 201 }
+      );
+    }
+
+    // Legacy Direct-Pay Mode (only available when Admin disables wallet_buy_only)
+    const paymentMethod = requestedMethod;
     if (!paymentMethod || !['lypay', 'onepay', 'bank_transfer'].includes(paymentMethod)) {
       return NextResponse.json({ error: 'يرجى اختيار وسيلة دفع صالحة (LYPay أو OnePay)' }, { status: 400 });
     }
@@ -97,8 +253,6 @@ export async function POST(req: NextRequest) {
     const senderBank = (body.senderBank || '').trim();
     const transferReference = (body.transferReference || '').trim();
     const receiptUrl = sanitizeUrl(body.receiptUrl);
-    const walletAddress = (body.customerWalletAddress || '').trim();
-    const network = (body.network || 'TRC20').trim().toUpperCase();
 
     if (senderName.length < 3 || senderBank.length < 2 || transferReference.length < 3) {
       return NextResponse.json(
@@ -106,28 +260,16 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!receiptUrl) {
-      return NextResponse.json({ error: 'يرجى رفع إيصال الدفع' }, { status: 400 });
-    }
-    if (!isValidTronAddress(walletAddress)) {
-      return NextResponse.json(
-        { error: 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة' },
-        { status: 400 }
-      );
-    }
-    if (network !== 'TRC20') {
-      return NextResponse.json({ error: 'الشبكة المدعومة حالياً هي TRON (TRC20) فقط' }, { status: 400 });
+    if (!receiptUrl || !receiptUrl.startsWith('/api/files/receipts/')) {
+      return NextResponse.json({ error: 'يرجى رفع صورة إيصال دفع صالحة عبر المنصة' }, { status: 400 });
     }
 
-    const idempotencyKey = (body.idempotencyKey || '').trim() || `buy-${user.id}-${transferReference}-${usdtAmount}`;
+    const idempotencyKey =
+      (body.idempotencyKey || '').trim() || `buy-${user.id}-${crypto.randomUUID()}`;
     const existing = await db.getOrderByIdempotencyKey(idempotencyKey);
     if (existing) {
       return NextResponse.json({ ok: true, order: existing, deduplicated: true });
     }
-
-    // Server-authoritative LYD calculation
-    const rateApplied = Number(rates.buy_rate);
-    const lydAmount = Math.round(usdtAmount * rateApplied * 1000) / 1000;
 
     const order = await db.createOrder({
       idempotency_key: idempotencyKey,

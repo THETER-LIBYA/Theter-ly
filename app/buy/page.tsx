@@ -17,12 +17,22 @@ export const metadata: Metadata = {
 
 export default async function BuyPage() {
   const user = await requireOnboardedUser();
-  const [{ rates }, paymentAccounts, siteContent, notifs, userOrders] = await Promise.all([
+  const [
+    { rates },
+    paymentAccounts,
+    siteContent,
+    notifs,
+    userOrders,
+    walletBalance,
+    walletSettings,
+  ] = await Promise.all([
     getOrRefreshRates(false),
     db.listPaymentAccounts(true),
     db.getSiteContent(),
     db.listUserNotifications(user.id, 50),
     db.listOrders({ userId: user.id, limit: 200 }),
+    db.getUserWalletBalance(user.id),
+    db.getWalletControlSettings(),
   ]);
 
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
@@ -81,6 +91,8 @@ export default async function BuyPage() {
           paymentAccounts={paymentAccounts}
           user={user}
           dailyLimit={dailyLimit}
+          walletBalance={walletBalance}
+          walletSettings={walletSettings}
         />
       )}
     </AppShell>

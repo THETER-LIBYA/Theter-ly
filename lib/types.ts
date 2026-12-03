@@ -1,7 +1,7 @@
 export type UserRole = 'user' | 'support' | 'finance' | 'admin' | 'super_admin';
 export type KycStatus = 'unverified' | 'pending' | 'verified' | 'needs_reverification';
 export type OrderType = 'buy' | 'sell';
-export type PaymentMethod = 'lypay' | 'onepay' | 'bank_transfer' | 'tron_trc20';
+export type PaymentMethod = 'lypay' | 'onepay' | 'bank_transfer' | 'tron_trc20' | 'wallet_lyd';
 export type OrderStatus =
   | 'pending_review'
   | 'under_review'
@@ -738,3 +738,87 @@ export interface AdminAnalyticsResponse {
     createdAt: string;
   }>;
 }
+
+// --- Internal LYD Wallet & Top-Up Types ---
+export type WalletTopupStatus =
+  | 'pending_review'
+  | 'under_review'
+  | 'needs_edit'
+  | 'completed'
+  | 'rejected';
+
+export interface WalletBalanceRecord {
+  balance_lyd: number;
+  total_deposited_lyd: number;
+  total_spent_lyd: number;
+  updated_at: string;
+}
+
+export interface WalletTopupRequest {
+  id: string;
+  request_number: string;
+  idempotency_key: string;
+  user_id: string;
+  amount_lyd: number;
+  payment_method: 'lypay' | 'onepay' | 'bank_transfer';
+  bank_account_id: string | null;
+  sender_name: string;
+  sender_bank: string;
+  transfer_reference: string;
+  receipt_url: string;
+  status: WalletTopupStatus;
+  admin_notes: string | null;
+  reviewed_by: string | null;
+  credited_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EnrichedWalletTopupRequest extends WalletTopupRequest {
+  user: User | null;
+  bank_account: PaymentAccount | null;
+}
+
+export type WalletTransactionType =
+  | 'topup_credit'
+  | 'buy_debit'
+  | 'buy_refund'
+  | 'admin_credit'
+  | 'admin_debit';
+
+export interface WalletTransaction {
+  id: string;
+  user_id: string;
+  type: WalletTransactionType;
+  amount_lyd: number;
+  balance_after_lyd: number;
+  reference_id: string | null;
+  description: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface WalletControlSettings {
+  wallet_topup_enabled: boolean;
+  wallet_buy_only: boolean;
+  min_topup_lyd: number;
+  max_topup_lyd: number;
+  updated_at: string;
+}
+
+export interface WalletOrderMeta {
+  paid_from_wallet: boolean;
+  wallet_debited_lyd: number;
+  wallet_refunded_at: string | null;
+}
+
+export interface WalletStore {
+  version: number;
+  settings: WalletControlSettings;
+  balances: Record<string, WalletBalanceRecord>;
+  topups: WalletTopupRequest[];
+  transactions: WalletTransaction[];
+  walletOrderMeta: Record<string, WalletOrderMeta>;
+  updatedAt: string;
+}
+

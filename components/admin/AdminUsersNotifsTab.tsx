@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Bell,
   Eye,
+  Loader2,
   MapPin,
   MessageSquare,
   Search,
@@ -12,6 +13,7 @@ import {
   ShieldBan,
   ShieldCheck,
   UserCheck,
+  Wallet,
 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
 import type {
@@ -33,6 +35,8 @@ export interface NotificationRecipient {
 export interface EnrichedAdminUser extends User {
   ordersCount: number;
   recentOrders: Order[];
+  walletBalanceLyd?: number;
+  totalDepositedLyd?: number;
 }
 
 export function AdminUsersTab({
@@ -46,6 +50,12 @@ export function AdminUsersTab({
   const [msg, setMsg] = useState('');
   const [reverifyUserId, setReverifyUserId] = useState<string | null>(null);
   const [reverifyNote, setReverifyNote] = useState('');
+  const [walletAdjustUserId, setWalletAdjustUserId] = useState<string | null>(null);
+  const [walletAdjustAction, setWalletAdjustAction] = useState<'credit' | 'debit'>('credit');
+  const [walletAdjustAmount, setWalletAdjustAmount] = useState('');
+  const [walletAdjustReason, setWalletAdjustReason] = useState('');
+  const [walletAdjustBusy, setWalletAdjustBusy] = useState(false);
+  const [walletAdjustError, setWalletAdjustError] = useState('');
   const [viewerDocs, setViewerDocs] = useState<ViewerDocument[]>([]);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -103,6 +113,50 @@ export function AdminUsersTab({
       setReverifyUserId(null);
       setReverifyNote('');
       onReload();
+    }
+  };
+
+  const submitWalletAdjust = async (userId: string) => {
+    const parsedAmount = Number(walletAdjustAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setWalletAdjustError('أدخل مبلغاً صحيحاً بالدينار الليبي.');
+      return;
+    }
+    if (!walletAdjustReason.trim()) {
+      setWalletAdjustError('يرجى إدخال سبب التعديل المالي.');
+      return;
+    }
+
+    setWalletAdjustBusy(true);
+    setWalletAdjustError('');
+    setMsg('');
+    try {
+      const res = await fetch('/api/admin/wallet/adjust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          action: walletAdjustAction,
+          amountLyd: parsedAmount,
+          reason: walletAdjustReason.trim(),
+        }),
+      });
+      const data = (await res.json()) as { error?: string; balance?: { balance_lyd: number } };
+      if (!res.ok) {
+        setWalletAdjustError(data.error || 'تعذر تعديل رصيد المحفظة.');
+        return;
+      }
+      setMsg(
+        `تم ${walletAdjustAction === 'credit' ? 'شحن' : 'خصم'} ${parsedAmount.toFixed(3)} د.ل — الرصيد الحالي: ${Number(data.balance?.balance_lyd ?? 0).toFixed(3)} د.ل.`
+      );
+      setWalletAdjustUserId(null);
+      setWalletAdjustAmount('');
+      setWalletAdjustReason('');
+      onReload();
+    } catch {
+      setWalletAdjustError('تعذر الاتصال بالخادم لتعديل رصيد المحفظة.');
+    } finally {
+      setWalletAdjustBusy(false);
     }
   };
 
@@ -165,6 +219,15 @@ export function AdminUsersTab({
                     )}
                     <span>· العمليات: {u.ordersCount}</span>
                     <span>· الحجم: {Number(u.total_volume_usdt).toFixed(2)} USDT</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-[#10F5A6] font-extrabold">
+                      <Wallet className="w-3 h-3" />
+                      <span>رصيد المحفظة: {Number(u.walletBalanceLyd || 0).toFixed(3)} د.ل</span>
+                    </span>
+                    {Number(u.totalDepositedLyd || 0) > 0 && (
+                      <span className="text-slate-400">
+                        · إجمالي الشحن: {Number(u.totalDepositedLyd || 0).toFixed(3)} د.ل
+                      </span>
+                    )}
                   </div>
 
                   {(u.passport_image_url || u.birth_cert_image_url) && (
@@ -231,6 +294,20 @@ export function AdminUsersTab({
                     <span>طلب إعادة توثيق</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWalletAdjustUserId(walletAdjustUserId === u.id ? null : u.id);
+                      setWalletAdjustError('');
+                      setWalletAdjustAmount('');
+                      setWalletAdjustReason('');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[#10F5A6] font-bold inline-flex items-center gap-1 text-[11px] hover:bg-emerald-500/25 transition"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>تعديل المحفظة</span>
+                  </button>
+
                   <span className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-300 font-semibold">
                     حساب عميل
                   </span>
@@ -249,6 +326,73 @@ export function AdminUsersTab({
                   </button>
                 </div>
               </div>
+
+              {walletAdjustUserId === u.id && (
+                <div className="pt-2.5 border-t border-white/10 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-xl bg-[#0B1730] border border-white/15 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setWalletAdjustAction('credit')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          walletAdjustAction === 'credit'
+                            ? 'bg-emerald-500/25 text-[#10F5A6]'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        + شحن رصيد
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWalletAdjustAction('debit')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          walletAdjustAction === 'debit'
+                            ? 'bg-rose-500/25 text-rose-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        - خصم رصيد
+                      </button>
+                    </div>
+
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      dir="ltr"
+                      value={walletAdjustAmount}
+                      onChange={(e) => setWalletAdjustAmount(e.target.value)}
+                      placeholder="المبلغ د.ل"
+                      className="w-32 rounded-xl bg-[#0B1730] border border-white/15 px-3 py-2 text-xs text-white text-left tabular-nums"
+                    />
+
+                    <input
+                      type="text"
+                      value={walletAdjustReason}
+                      onChange={(e) => setWalletAdjustReason(e.target.value)}
+                      placeholder="سبب التعديل المالي (مثال: تسوية تحويل مصرفي مباشر)..."
+                      className="flex-1 min-w-[200px] rounded-xl bg-[#0B1730] border border-white/15 px-3 py-2 text-xs text-white"
+                    />
+
+                    <button
+                      type="button"
+                      disabled={walletAdjustBusy}
+                      onClick={() => void submitWalletAdjust(u.id)}
+                      className={`px-4 py-2 rounded-xl font-extrabold text-xs inline-flex items-center gap-1.5 disabled:opacity-50 ${
+                        walletAdjustAction === 'credit'
+                          ? 'bg-[#10F5A6] text-slate-950'
+                          : 'bg-rose-500 text-white'
+                      }`}
+                    >
+                      {walletAdjustBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{walletAdjustAction === 'credit' ? 'تنفيذ الشحن' : 'تنفيذ الخصم'}</span>
+                    </button>
+                  </div>
+                  {walletAdjustError && (
+                    <p className="text-[11px] text-rose-300 font-semibold">{walletAdjustError}</p>
+                  )}
+                </div>
+              )}
 
               {reverifyUserId === u.id && (
                 <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2">

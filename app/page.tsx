@@ -90,10 +90,11 @@ export default async function HomePage() {
   }
 
   // 3. Authenticated & Onboarded -> Live Rates + User Dashboard
-  const [{ rates }, userOrders, notifs] = await Promise.all([
+  const [{ rates }, userOrders, notifs, walletBalance] = await Promise.all([
     getOrRefreshRates(false),
     db.listOrders({ userId: user.id, limit: 200 }) as Promise<Order[]>,
     db.listUserNotifications(user.id, 50),
+    db.getUserWalletBalance(user.id),
   ]);
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
   const dailyLimit = getUserDailyLimitSummary(user, rates, userOrders);
@@ -108,6 +109,7 @@ export default async function HomePage() {
         recentOrders={userOrders.slice(0, 5)}
         unreadNotifications={unreadNotifications}
         dailyLimit={dailyLimit}
+        walletBalanceLyd={walletBalance.balance_lyd}
       />
     </>
   );

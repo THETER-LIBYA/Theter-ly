@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Clock, ExternalLink, FileCheck2, Loader2, Upload } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
+import { isWalletFundedBuyOrder } from '@/lib/wallet';
 import type { Order, OrderStatusHistory } from '@/lib/types';
 
 const STATUS_AR: Record<string, string> = {
@@ -64,12 +65,15 @@ export function OrderDetailClient({
     setErr('');
     setMsg('');
     try {
+      const paidFromWallet = isWalletFundedBuyOrder(order);
       const res = await fetch(`/api/orders/${order.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           order.type === 'buy'
-            ? { senderName, senderBank, transferReference, customerWalletAddress, receiptUrl }
+            ? paidFromWallet
+              ? { customerWalletAddress }
+              : { senderName, senderBank, transferReference, customerWalletAddress, receiptUrl }
             : { txHash, recipientFullName, recipientBank, recipientAccountNumber, recipientIban }
         ),
       });
@@ -147,41 +151,56 @@ export function OrderDetailClient({
         {/* Order Specific Data */}
         <div className="rounded-2xl bg-[#071124] border border-white/10 p-4 space-y-2 text-xs">
           {order.type === 'buy' ? (
-            <>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">وسيلة الدفع:</span>
-                <span className="text-white font-bold uppercase">{order.payment_method}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">اسم المحوّل:</span>
-                <span className="text-white">{order.sender_name}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">المصرف:</span>
-                <span className="text-white">{order.sender_bank}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">رقم التحويل:</span>
-                <span data-copyable="true" className="text-white font-mono">{order.transfer_reference}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">محفظة الاستلام ({order.network}):</span>
-                <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">{order.customer_wallet_address}</span>
-              </div>
-              {order.receipt_url && (
-                <div className="pt-2 border-t border-white/10">
-                  <a
-                    href={order.receipt_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-sky-400 hover:underline font-semibold"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>عرض إيصال الدفع المرفق</span>
-                  </a>
+            isWalletFundedBuyOrder(order) ? (
+              <>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">وسيلة الدفع:</span>
+                  <span className="text-[#10F5A6] font-bold">رصيد محفظة ZarnixPay (د.ل)</span>
                 </div>
-              )}
-            </>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">محفظة الاستلام ({order.network}):</span>
+                  <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">
+                    {order.customer_wallet_address}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">وسيلة الدفع:</span>
+                  <span className="text-white font-bold uppercase">{order.payment_method}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">اسم المحوّل:</span>
+                  <span className="text-white">{order.sender_name}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">المصرف:</span>
+                  <span className="text-white">{order.sender_bank}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">رقم التحويل:</span>
+                  <span data-copyable="true" className="text-white font-mono">{order.transfer_reference}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">محفظة الاستلام ({order.network}):</span>
+                  <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">{order.customer_wallet_address}</span>
+                </div>
+                {order.receipt_url && (
+                  <div className="pt-2 border-t border-white/10">
+                    <a
+                      href={order.receipt_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sky-400 hover:underline font-semibold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>عرض إيصال الدفع المرفق</span>
+                    </a>
+                  </div>
+                )}
+              </>
+            )
           ) : (
             <>
               <div className="flex justify-between gap-2">
@@ -249,43 +268,56 @@ export function OrderDetailClient({
           {msg && <p className="text-xs text-[#10F5A6]">{msg}</p>}
 
           {order.type === 'buy' ? (
-            <div className="space-y-3">
-              <input
-                type="text"
-                value={senderName}
-                onChange={(e) => setSenderName(e.target.value)}
-                placeholder="اسم المحوّل"
-                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white"
-              />
-              <input
-                type="text"
-                value={senderBank}
-                onChange={(e) => setSenderBank(e.target.value)}
-                placeholder="المصرف"
-                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                value={transferReference}
-                onChange={(e) => setTransferReference(e.target.value)}
-                placeholder="رقم التحويل"
-                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                value={customerWalletAddress}
-                onChange={(e) => setCustomerWalletAddress(e.target.value)}
-                placeholder="عنوان محفظة TRON"
-                className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
-              />
-              <label className="flex items-center gap-2 text-xs text-sky-300 cursor-pointer">
-                <Upload className="w-4 h-4" />
-                <span>{uploading ? 'جاري الرفع...' : 'تحديث صورة الإيصال (اختياري)'}</span>
-                <input type="file" accept="image/*,application/pdf" onChange={handleUpload} className="hidden" />
-              </label>
-            </div>
+            isWalletFundedBuyOrder(order) ? (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={customerWalletAddress}
+                  onChange={(e) => setCustomerWalletAddress(e.target.value)}
+                  placeholder="عنوان محفظة TRON (TRC20)"
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
+                />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                  placeholder="اسم المحوّل"
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  value={senderBank}
+                  onChange={(e) => setSenderBank(e.target.value)}
+                  placeholder="المصرف"
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={transferReference}
+                  onChange={(e) => setTransferReference(e.target.value)}
+                  placeholder="رقم التحويل"
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
+                />
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={customerWalletAddress}
+                  onChange={(e) => setCustomerWalletAddress(e.target.value)}
+                  placeholder="عنوان محفظة TRON"
+                  className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
+                />
+                <label className="flex items-center gap-2 text-xs text-sky-300 cursor-pointer">
+                  <Upload className="w-4 h-4" />
+                  <span>{uploading ? 'جاري الرفع...' : 'تحديث صورة الإيصال (اختياري)'}</span>
+                  <input type="file" accept="image/*,application/pdf" onChange={handleUpload} className="hidden" />
+                </label>
+              </div>
+            )
           ) : (
             <div className="space-y-3">
               <input

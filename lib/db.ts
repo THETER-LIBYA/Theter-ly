@@ -43,6 +43,13 @@ import {
   type AnalyticsRange,
   type SiteAnalyticsStore,
   type TrafficSourceKey,
+  type WalletBalanceRecord,
+  type WalletControlSettings,
+  type WalletOrderMeta,
+  type WalletStore,
+  type WalletTopupRequest,
+  type WalletTopupStatus,
+  type WalletTransaction,
 } from './types';
 import {
   ANALYTICS_DEVICE_LABELS,
@@ -53,6 +60,12 @@ import {
   getAnalyticsPageLabel,
   toTripoliDayAndHour,
 } from './analytics';
+import {
+  createEmptyBalanceRecord,
+  createInitialWalletStore,
+  normalizeWalletStore,
+  roundLyd,
+} from './wallet';
 
 export const SUPER_ADMIN_ACTOR_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -117,6 +130,7 @@ interface LocalStore {
   vapid_keys: { publicKey: string; privateKey: string } | null;
   linked_admin_push?: LinkedAdminPushMap;
   site_analytics?: SiteAnalyticsStore;
+  wallet_state?: WalletStore;
 }
 
 const DATA_DIR = getWritableDataDir();
@@ -149,25 +163,25 @@ const DEFAULT_PUBLIC_PAGES = {
   about: {
     slug: 'about',
     title_ar: 'من نحن',
-    subtitle_ar: 'ZarnixPay — بوابة التداول المباشر لـ USDT في ليبيا',
+    subtitle_ar: 'ZarnixPay — بوابة شراء وبيع USDT في ليبيا',
     body_ar:
-      'ZarnixPay منصة مالية متخصصة في تسهيل عمليات شراء وبيع USDT بالدينار الليبي بشكل مباشر وآمن، دون الحاجة لمحفظة داخلية، مع مراجعة يدوية دقيقة لكل معاملة وشفافية كاملة في التسعير المحدث لحظياً ووسائل الدفع المحلية المعتمدة.',
+      'ZarnixPay منصة مالية متخصصة في تسهيل عمليات شراء وبيع USDT بالدينار الليبي بشكل آمن ومنظم، عبر محفظة دينار داخلية للشحن والشراء الفوري، مع مراجعة يدوية دقيقة لكل معاملة وشفافية كاملة في التسعير المحدث لحظياً ووسائل الدفع المحلية المعتمدة.',
     is_visible: true,
   },
   'how-it-works': {
     slug: 'how-it-works',
     title_ar: 'آلية الشراء والبيع',
-    subtitle_ar: 'خطوات واضحة لتنفيذ طلبك مباشرة وبأمان',
+    subtitle_ar: 'خطوات واضحة وسريعة لتنفيذ طلباتك بأمان',
     body_ar:
-      'عند شراء USDT: أدخل المبلغ المطلوب، اختر وسيلة الدفع (LYPay أو OnePay)، حوّل القيمة للحساب المعروض وارفع إيصال الدفع مع عنوان محفظة TRON الخاصة بك. عند بيع USDT: أرسل الكمية إلى عنوان TRON الخاص بالمنصة، أدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.',
+      'عند شراء USDT: اشحن محفظتك بالدينار الليبي أولاً عبر LYPay أو OnePay وارفع إيصال التحويل لتعزيز رصيدك من الإدارة، ثم نفّذ طلب شراء USDT من رصيد محفظتك مع إدخال عنوان محفظة TRON فقط. عند بيع USDT: أرسل الكمية مباشرة إلى عنوان TRON الخاص بالمنصة، وأدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.',
     is_visible: true,
   },
   faq: {
     slug: 'faq',
     title_ar: 'الأسئلة الشائعة',
-    subtitle_ar: 'إجابات وافية حول الشراء والبيع والتحقق وتوثيق الحساب',
+    subtitle_ar: 'إجابات وافية حول المحفظة والشراء والبيع وتوثيق الحساب',
     body_ar:
-      'تتم جميع العمليات مباشرة بين محفظتك وحسابك المصرفي دون الاحتفاظ بأرصدة داخلية. وقت المراجعة المعتاد يتراوح بين 5 إلى 30 دقيقة خلال ساعات العمل. جميع المعاملات تخضع للتحقق اليدوي من فريق الامتثال والإشراف المالي لضمان حماية الطرفين.',
+      'تتم عمليات شحن المحفظة بالدينار الليبي عبر LYPay أو OnePay وتُضاف لرصيدك فور المراجعة لتشتري USDT في ثوانٍ بدون إعادة رفع الإيصالات في كل طلب. كما تتم عمليات بيع USDT مباشرة إلى حسابك المصرفي. وقت المراجعة المعتاد يتراوح بين 5 إلى 30 دقيقة خلال ساعات العمل.',
     is_visible: true,
   },
   contact: {
@@ -530,6 +544,7 @@ function createInitialStore(): LocalStore {
     vapid_keys: null,
     linked_admin_push: {},
     site_analytics: createInitialSiteAnalyticsStore(),
+    wallet_state: createInitialWalletStore(),
   };
 }
 
@@ -1473,10 +1488,22 @@ export const db = {
         .eq('user_id', userId)
         .or(`receipt_url.eq.${fileUrl},outbound_proof_url.eq.${fileUrl}`)
         .limit(1);
-      return Boolean(data && data.length > 0);
+      if (data && data.length > 0) return true;
+      const walletStore = await this.getWalletStore();
+      return walletStore.topups.some(
+        (t) => t.user_id === userId && t.receipt_url === fileUrl
+      );
     }
-    return readLocalStore().orders.some(
-      (o) => o.user_id === userId && (o.receipt_url === fileUrl || o.outbound_proof_url === fileUrl)
+    const local = readLocalStore();
+    if (
+      local.orders.some(
+        (o) => o.user_id === userId && (o.receipt_url === fileUrl || o.outbound_proof_url === fileUrl)
+      )
+    ) {
+      return true;
+    }
+    return Boolean(
+      local.wallet_state?.topups?.some((t) => t.user_id === userId && t.receipt_url === fileUrl)
     );
   },
 
@@ -3762,7 +3789,486 @@ export const db = {
       })),
     };
   },
+
+  // --- Internal LYD Wallet Store (Zero-Migration Storage inside site_content / LocalStore) ---
+  async getWalletStore(): Promise<WalletStore> {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      return normalizeWalletStore(pages.__wallet_state as Partial<WalletStore> | undefined);
+    }
+    return normalizeWalletStore(readLocalStore().wallet_state);
+  },
+
+  async saveWalletStore(store: WalletStore): Promise<void> {
+    const snapshot: WalletStore = {
+      ...store,
+      updatedAt: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      await this.getSiteContent();
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const existingPages = ((data?.public_pages_json || {}) as Record<string, unknown>);
+      const mergedPages = {
+        ...DEFAULT_PUBLIC_PAGES,
+        ...existingPages,
+        __wallet_state: snapshot,
+      };
+      const { error } = await sb
+        .from('site_content')
+        .update({ public_pages_json: mergedPages, updated_at: snapshot.updatedAt })
+        .eq('id', 'default');
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const local = readLocalStore();
+    local.wallet_state = snapshot;
+    writeLocalStore(local);
+  },
+
+  async mutateWalletStore<T>(fn: (store: WalletStore) => Promise<T> | T): Promise<T> {
+    const g = globalThis as unknown as { __zarnixWalletMutex?: Promise<unknown> };
+    const prev = g.__zarnixWalletMutex || Promise.resolve();
+    let result!: T;
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const store = await this.getWalletStore();
+        result = await fn(store);
+        await this.saveWalletStore(store);
+      });
+    g.__zarnixWalletMutex = run;
+    await run;
+    return result;
+  },
+
+  async getUserWalletBalance(userId: string): Promise<WalletBalanceRecord> {
+    const store = await this.getWalletStore();
+    return store.balances[userId] || createEmptyBalanceRecord();
+  },
+
+  async getAllWalletBalancesMap(): Promise<Record<string, WalletBalanceRecord>> {
+    const store = await this.getWalletStore();
+    return store.balances;
+  },
+
+  async getWalletControlSettings(): Promise<WalletControlSettings> {
+    const store = await this.getWalletStore();
+    return store.settings;
+  },
+
+  async updateWalletControlSettings(
+    patch: Partial<WalletControlSettings>
+  ): Promise<WalletControlSettings> {
+    return this.mutateWalletStore((store) => {
+      const now = new Date().toISOString();
+      const minTopup =
+        patch.min_topup_lyd !== undefined
+          ? Math.max(1, roundLyd(Number(patch.min_topup_lyd) || 50))
+          : store.settings.min_topup_lyd;
+      const maxTopup =
+        patch.max_topup_lyd !== undefined
+          ? Math.max(minTopup, roundLyd(Number(patch.max_topup_lyd) || 50000))
+          : Math.max(minTopup, store.settings.max_topup_lyd);
+      store.settings = {
+        wallet_topup_enabled:
+          typeof patch.wallet_topup_enabled === 'boolean'
+            ? patch.wallet_topup_enabled
+            : store.settings.wallet_topup_enabled,
+        wallet_buy_only:
+          typeof patch.wallet_buy_only === 'boolean'
+            ? patch.wallet_buy_only
+            : store.settings.wallet_buy_only,
+        min_topup_lyd: minTopup,
+        max_topup_lyd: maxTopup,
+        updated_at: now,
+      };
+      return store.settings;
+    });
+  },
+
+  async listWalletTopups(filter?: {
+    userId?: string;
+    status?: WalletTopupStatus;
+    limit?: number;
+  }): Promise<WalletTopupRequest[]> {
+    const store = await this.getWalletStore();
+    let list = [...store.topups].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (filter?.userId) list = list.filter((t) => t.user_id === filter.userId);
+    if (filter?.status) list = list.filter((t) => t.status === filter.status);
+    if (filter?.limit) list = list.slice(0, filter.limit);
+    return list;
+  },
+
+  async getWalletTopupById(id: string): Promise<WalletTopupRequest | null> {
+    const store = await this.getWalletStore();
+    return store.topups.find((t) => t.id === id) || null;
+  },
+
+  async listUserWalletTransactions(userId: string, limit = 100): Promise<WalletTransaction[]> {
+    const store = await this.getWalletStore();
+    return [...store.transactions]
+      .filter((tx) => tx.user_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit);
+  },
+
+  async getWalletOrderMeta(orderId: string): Promise<WalletOrderMeta | null> {
+    const store = await this.getWalletStore();
+    return store.walletOrderMeta[orderId] || null;
+  },
+
+  async createWalletTopupRequest(input: {
+    idempotencyKey: string;
+    userId: string;
+    amountLyd: number;
+    paymentMethod: 'lypay' | 'onepay' | 'bank_transfer';
+    bankAccountId: string | null;
+    senderName: string;
+    senderBank: string;
+    transferReference: string;
+    receiptUrl: string;
+  }): Promise<{ topup: WalletTopupRequest; deduplicated: boolean }> {
+    return this.mutateWalletStore((store) => {
+      const existingByKey = store.topups.find(
+        (t) => t.idempotency_key === input.idempotencyKey && t.user_id === input.userId
+      );
+      if (existingByKey) {
+        return { topup: existingByKey, deduplicated: true };
+      }
+
+      const normalizedRef = input.transferReference.trim().toLowerCase();
+      const dupRef = store.topups.find(
+        (t) =>
+          t.transfer_reference.trim().toLowerCase() === normalizedRef &&
+          t.status !== 'rejected'
+      );
+      if (dupRef) {
+        throw new Error('رقم مرجع التحويل مستخدم بالفعل في طلب شحن آخر');
+      }
+
+      const now = new Date().toISOString();
+      const requestNumber = `WT-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
+      const record: WalletTopupRequest = {
+        id: crypto.randomUUID(),
+        request_number: requestNumber,
+        idempotency_key: input.idempotencyKey,
+        user_id: input.userId,
+        amount_lyd: roundLyd(input.amountLyd),
+        payment_method: input.paymentMethod,
+        bank_account_id: input.bankAccountId,
+        sender_name: input.senderName.trim(),
+        sender_bank: input.senderBank.trim(),
+        transfer_reference: input.transferReference.trim(),
+        receipt_url: input.receiptUrl,
+        status: 'pending_review',
+        admin_notes: null,
+        reviewed_by: null,
+        credited_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      store.topups.unshift(record);
+      return { topup: record, deduplicated: false };
+    });
+  },
+
+  async resubmitWalletTopupRequest(
+    id: string,
+    userId: string,
+    patch: {
+      senderName?: string;
+      senderBank?: string;
+      transferReference?: string;
+      receiptUrl?: string;
+    }
+  ): Promise<WalletTopupRequest> {
+    return this.mutateWalletStore((store) => {
+      const idx = store.topups.findIndex((t) => t.id === id);
+      if (idx === -1) throw new Error('طلب الشحن غير موجود');
+      const current = store.topups[idx];
+      if (current.user_id !== userId) throw new Error('غير مصرح بتعديل هذا الطلب');
+      if (current.status !== 'needs_edit') {
+        throw new Error('يمكن تعديل بيانات الشحن فقط عندما تكون الحالة "يتطلب تعديل"');
+      }
+
+      if (patch.transferReference) {
+        const nextRef = patch.transferReference.trim().toLowerCase();
+        const dupRef = store.topups.find(
+          (t) =>
+            t.id !== id &&
+            t.transfer_reference.trim().toLowerCase() === nextRef &&
+            t.status !== 'rejected'
+        );
+        if (dupRef) {
+          throw new Error('رقم مرجع التحويل مستخدم بالفعل في طلب شحن آخر');
+        }
+      }
+
+      const updated: WalletTopupRequest = {
+        ...current,
+        sender_name: patch.senderName?.trim() || current.sender_name,
+        sender_bank: patch.senderBank?.trim() || current.sender_bank,
+        transfer_reference: patch.transferReference?.trim() || current.transfer_reference,
+        receipt_url: patch.receiptUrl || current.receipt_url,
+        status: 'pending_review',
+        updated_at: new Date().toISOString(),
+      };
+      store.topups[idx] = updated;
+      return updated;
+    });
+  },
+
+  async reviewWalletTopupRequest(
+    id: string,
+    input: {
+      status: WalletTopupStatus;
+      adminNotes?: string | null;
+      reviewedBy: string;
+    }
+  ): Promise<{ topup: WalletTopupRequest; newlyCredited: boolean; balanceAfterLyd: number }> {
+    return this.mutateWalletStore((store) => {
+      const idx = store.topups.findIndex((t) => t.id === id);
+      if (idx === -1) throw new Error('طلب الشحن غير موجود');
+      const current = store.topups[idx];
+
+      if (current.status === 'completed' && input.status !== 'completed') {
+        throw new Error('لا يمكن تغيير حالة طلب شحن مكتمل بعد إضافة رصيده لمحفظة العميل');
+      }
+      if (current.status === 'rejected' && input.status === 'completed') {
+        throw new Error('لا يمكن اعتماد طلب شحن مرفوض مسبقاً؛ يجب على العميل تقديم طلب شحن جديد');
+      }
+
+      const now = new Date().toISOString();
+      const noteValue =
+        input.adminNotes !== undefined ? (input.adminNotes?.trim() || null) : current.admin_notes;
+
+      let newlyCredited = false;
+      let creditedAt = current.credited_at;
+      const existingBalance = store.balances[current.user_id] || createEmptyBalanceRecord(now);
+      let balanceAfter = roundLyd(existingBalance.balance_lyd);
+
+      if (input.status === 'completed' && !current.credited_at) {
+        const creditAmt = roundLyd(current.amount_lyd);
+        balanceAfter = roundLyd(existingBalance.balance_lyd + creditAmt);
+        store.balances[current.user_id] = {
+          balance_lyd: balanceAfter,
+          total_deposited_lyd: roundLyd(existingBalance.total_deposited_lyd + creditAmt),
+          total_spent_lyd: existingBalance.total_spent_lyd,
+          updated_at: now,
+        };
+        store.transactions.unshift({
+          id: crypto.randomUUID(),
+          user_id: current.user_id,
+          type: 'topup_credit',
+          amount_lyd: creditAmt,
+          balance_after_lyd: balanceAfter,
+          reference_id: current.id,
+          description: `شحن رصيد المحفظة عبر ${current.payment_method.toUpperCase()} (#${current.request_number})`,
+          created_by: input.reviewedBy,
+          created_at: now,
+        });
+        if (store.transactions.length > 2500) {
+          store.transactions = store.transactions.slice(0, 2500);
+        }
+        creditedAt = now;
+        newlyCredited = true;
+      }
+
+      const updated: WalletTopupRequest = {
+        ...current,
+        status: input.status,
+        admin_notes: noteValue,
+        reviewed_by: input.reviewedBy,
+        credited_at: creditedAt,
+        updated_at: now,
+      };
+      store.topups[idx] = updated;
+      return { topup: updated, newlyCredited, balanceAfterLyd: balanceAfter };
+    });
+  },
+
+  async debitUserWalletForBuyOrder(input: {
+    userId: string;
+    amountLyd: number;
+    orderId: string;
+    orderNumber: string;
+  }): Promise<{ ok: boolean; balanceAfterLyd: number; currentBalanceLyd: number; error?: string }> {
+    return this.mutateWalletStore((store) => {
+      const now = new Date().toISOString();
+      const bal = store.balances[input.userId] || createEmptyBalanceRecord(now);
+      const debitAmt = roundLyd(input.amountLyd);
+      const currentBal = roundLyd(bal.balance_lyd);
+
+      if (store.walletOrderMeta[input.orderId]?.paid_from_wallet) {
+        return { ok: true, balanceAfterLyd: currentBal, currentBalanceLyd: currentBal };
+      }
+
+      if (debitAmt <= 0 || currentBal < debitAmt) {
+        return {
+          ok: false,
+          balanceAfterLyd: currentBal,
+          currentBalanceLyd: currentBal,
+          error: 'رصيد المحفظة غير كافٍ لإتمام عملية الشراء',
+        };
+      }
+
+      const nextBalance = roundLyd(currentBal - debitAmt);
+      store.balances[input.userId] = {
+        balance_lyd: nextBalance,
+        total_deposited_lyd: bal.total_deposited_lyd,
+        total_spent_lyd: roundLyd(bal.total_spent_lyd + debitAmt),
+        updated_at: now,
+      };
+      store.walletOrderMeta[input.orderId] = {
+        paid_from_wallet: true,
+        wallet_debited_lyd: debitAmt,
+        wallet_refunded_at: null,
+      };
+      store.transactions.unshift({
+        id: crypto.randomUUID(),
+        user_id: input.userId,
+        type: 'buy_debit',
+        amount_lyd: debitAmt,
+        balance_after_lyd: nextBalance,
+        reference_id: input.orderId,
+        description: `خصم لشراء USDT — طلب #${input.orderNumber}`,
+        created_by: input.userId,
+        created_at: now,
+      });
+      if (store.transactions.length > 2500) {
+        store.transactions = store.transactions.slice(0, 2500);
+      }
+      return { ok: true, balanceAfterLyd: nextBalance, currentBalanceLyd: currentBal };
+    });
+  },
+
+  async refundUserWalletForOrder(input: {
+    orderId: string;
+    orderNumber: string;
+    userId: string;
+    fallbackAmountLyd?: number;
+    actorId: string;
+    reason?: string;
+  }): Promise<{ refunded: boolean; amountLyd: number; balanceAfterLyd: number }> {
+    return this.mutateWalletStore((store) => {
+      const now = new Date().toISOString();
+      const meta = store.walletOrderMeta[input.orderId];
+      const existingBal = store.balances[input.userId] || createEmptyBalanceRecord(now);
+      const currentBal = roundLyd(existingBal.balance_lyd);
+
+      if (meta?.wallet_refunded_at) {
+        return { refunded: false, amountLyd: 0, balanceAfterLyd: currentBal };
+      }
+
+      const refundAmt = roundLyd(meta?.wallet_debited_lyd ?? input.fallbackAmountLyd ?? 0);
+      if (refundAmt <= 0) {
+        return { refunded: false, amountLyd: 0, balanceAfterLyd: currentBal };
+      }
+
+      const nextBalance = roundLyd(currentBal + refundAmt);
+      store.balances[input.userId] = {
+        balance_lyd: nextBalance,
+        total_deposited_lyd: existingBal.total_deposited_lyd,
+        total_spent_lyd: Math.max(0, roundLyd(existingBal.total_spent_lyd - refundAmt)),
+        updated_at: now,
+      };
+      store.walletOrderMeta[input.orderId] = {
+        paid_from_wallet: true,
+        wallet_debited_lyd: refundAmt,
+        wallet_refunded_at: now,
+      };
+      store.transactions.unshift({
+        id: crypto.randomUUID(),
+        user_id: input.userId,
+        type: 'buy_refund',
+        amount_lyd: refundAmt,
+        balance_after_lyd: nextBalance,
+        reference_id: input.orderId,
+        description:
+          input.reason?.trim() ||
+          `استرداد تلقائي لطلب الشراء #${input.orderNumber} إلى رصيد المحفظة`,
+        created_by: input.actorId,
+        created_at: now,
+      });
+      if (store.transactions.length > 2500) {
+        store.transactions = store.transactions.slice(0, 2500);
+      }
+      return { refunded: true, amountLyd: refundAmt, balanceAfterLyd: nextBalance };
+    });
+  },
+
+  async adjustUserWalletBalance(input: {
+    userId: string;
+    direction: 'credit' | 'debit';
+    amountLyd: number;
+    note: string;
+    actorId: string;
+  }): Promise<{ balance: WalletBalanceRecord; transaction: WalletTransaction }> {
+    return this.mutateWalletStore((store) => {
+      const now = new Date().toISOString();
+      const amount = roundLyd(input.amountLyd);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error('المبلغ يجب أن يكون أكبر من صفر');
+      }
+
+      const existing = store.balances[input.userId] || createEmptyBalanceRecord(now);
+      if (input.direction === 'debit' && roundLyd(existing.balance_lyd) < amount) {
+        throw new Error('رصيد العميل الحالي أقل من مبلغ الخصم المطلوب');
+      }
+
+      const nextBal =
+        input.direction === 'credit'
+          ? roundLyd(existing.balance_lyd + amount)
+          : roundLyd(existing.balance_lyd - amount);
+
+      const updatedBalance: WalletBalanceRecord = {
+        balance_lyd: nextBal,
+        total_deposited_lyd:
+          input.direction === 'credit'
+            ? roundLyd(existing.total_deposited_lyd + amount)
+            : existing.total_deposited_lyd,
+        total_spent_lyd:
+          input.direction === 'debit'
+            ? roundLyd(existing.total_spent_lyd + amount)
+            : existing.total_spent_lyd,
+        updated_at: now,
+      };
+      store.balances[input.userId] = updatedBalance;
+
+      const tx: WalletTransaction = {
+        id: crypto.randomUUID(),
+        user_id: input.userId,
+        type: input.direction === 'credit' ? 'admin_credit' : 'admin_debit',
+        amount_lyd: amount,
+        balance_after_lyd: nextBal,
+        reference_id: null,
+        description:
+          input.note.trim() ||
+          (input.direction === 'credit' ? 'شحن رصيد إداري مباشر' : 'خصم رصيد إداري مباشر'),
+        created_by: input.actorId,
+        created_at: now,
+      };
+      store.transactions.unshift(tx);
+      if (store.transactions.length > 2500) {
+        store.transactions = store.transactions.slice(0, 2500);
+      }
+
+      return { balance: updatedBalance, transaction: tx };
+    });
+  },
 };
 
 export type { KycStatus, UserRole };
+
 

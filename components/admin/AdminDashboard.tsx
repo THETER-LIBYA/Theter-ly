@@ -9,6 +9,7 @@ import {
   BellRing,
   CheckCheck,
   ClipboardList,
+  Coins,
   Crown,
   Globe,
   Headphones,
@@ -38,6 +39,7 @@ import {
   type AdminPermission,
   type AnalyticsRange,
   type AppNotification,
+  type EnrichedWalletTopupRequest,
   type ExchangeRates,
   type LedgerEntry,
   type NotificationTemplate,
@@ -47,6 +49,7 @@ import {
   type SiteContent,
   STAFF_ROLE_LABELS,
   type SupportMessage,
+  type WalletControlSettings,
 } from '@/lib/types';
 import { AdminAnalyticsTab } from './AdminAnalyticsTab';
 import { AdminAuthGate, type AuthenticatedAdminActor } from './AdminAuthGate';
@@ -62,8 +65,9 @@ import {
   type EnrichedAdminUser,
   type NotificationRecipient,
 } from './AdminUsersNotifsTab';
+import { AdminWalletTopupsTab } from './AdminWalletTopupsTab';
 
-type AdminTab = AdminPermission | 'analytics';
+type AdminTab = AdminPermission | 'analytics' | 'wallet_topups';
 
 function playAdminAlertChime() {
   if (typeof window === 'undefined') return;
@@ -102,10 +106,22 @@ export function AdminDashboard() {
   const [needsFirstRunClaim, setNeedsFirstRunClaim] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [initialOrderId, setInitialOrderId] = useState<string>('');
+  const [initialTopupId, setInitialTopupId] = useState<string>('');
   const [loadingData, setLoadingData] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [orders, setOrders] = useState<EnrichedOrder[]>([]);
+  const [walletTopups, setWalletTopups] = useState<EnrichedWalletTopupRequest[]>([]);
+  const [walletSettings, setWalletSettings] = useState<WalletControlSettings | null>(null);
+  const [walletStats, setWalletStats] = useState<{
+    pendingTopupsCount: number;
+    completedTopupsTotalLyd: number;
+    totalUserBalancesLyd: number;
+  }>({
+    pendingTopupsCount: 0,
+    completedTopupsTotalLyd: 0,
+    totalUserBalancesLyd: 0,
+  });
   const [rates, setRates] = useState<ExchangeRates | null>(null);
   const [accounts, setAccounts] = useState<PaymentAccount[]>([]);
   const [wallets, setWallets] = useState<PlatformWallet[]>([]);
@@ -121,7 +137,9 @@ export function AdminDashboard() {
   const [staffList, setStaffList] = useState<StaffAccountSummary[]>([]);
   const [rolesList, setRolesList] = useState<RoleSummary[]>([]);
   const [adminPushNote, setAdminPushNote] = useState('');
-  const [togglingField, setTogglingField] = useState<'buy_enabled' | 'sell_enabled' | null>(null);
+  const [togglingField, setTogglingField] = useState<
+    'buy_enabled' | 'sell_enabled' | 'wallet_topup_enabled' | 'wallet_buy_only' | null
+  >(null);
   const [toggleFeedback, setToggleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Admin External Alerts & Inbox State
@@ -188,6 +206,26 @@ export function AdminDashboard() {
         tasks.push(
           fetch('/api/admin/orders', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) setOrders(((await res.json()) as { orders: EnrichedOrder[] }).orders || []);
+          })
+        );
+      }
+      if (perms.has('orders') || perms.has('rates') || perms.has('overview')) {
+        tasks.push(
+          fetch('/api/admin/wallet', { cache: 'no-store' }).then(async (res) => {
+            if (res.ok) {
+              const wd = (await res.json()) as {
+                topups?: EnrichedWalletTopupRequest[];
+                settings?: WalletControlSettings;
+                stats?: {
+                  pendingTopupsCount: number;
+                  completedTopupsTotalLyd: number;
+                  totalUserBalancesLyd: number;
+                };
+              };
+              setWalletTopups(wd.topups || []);
+              if (wd.settings) setWalletSettings(wd.settings);
+              if (wd.stats) setWalletStats(wd.stats);
+            }
           })
         );
       }
@@ -388,13 +426,18 @@ export function AdminDashboard() {
         const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         const tabParam = sp?.get('tab') as AdminTab | null;
         const orderParam = sp?.get('orderId');
+        const topupParam = sp?.get('topupId');
         if (orderParam) setInitialOrderId(orderParam);
+        if (topupParam) setInitialTopupId(topupParam);
 
         if (tabParam === 'analytics' && authedActor.permissions.includes('overview')) {
           setActiveTab('analytics');
+        } else if (tabParam === 'wallet_topups' && authedActor.permissions.includes('orders')) {
+          setActiveTab('wallet_topups');
         } else if (
           tabParam &&
           tabParam !== 'analytics' &&
+          tabParam !== 'wallet_topups' &&
           authedActor.permissions.includes(tabParam)
         ) {
           setActiveTab(tabParam);
@@ -554,6 +597,54 @@ export function AdminDashboard() {
     }
   };
 
+  const handleToggleWalletSetting = async (
+    field: 'wallet_topup_enabled' | 'wallet_buy_only',
+    nextValue: boolean
+  ) => {
+    if (!actor || !actor.permissions.includes('rates')) return;
+    setTogglingField(field);
+    setToggleFeedback(null);
+    try {
+      const res = await fetch('/api/admin/wallet', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: nextValue }),
+      });
+      const data = (await res.json()) as { settings?: WalletControlSettings; error?: string };
+      if (!res.ok || !data.settings) {
+        setToggleFeedback({
+          type: 'err',
+          text: data.error || 'تعذر تحديث إعدادات المحفظة',
+        });
+        return;
+      }
+      setWalletSettings(data.settings);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              walletSettings: data.settings,
+            }
+          : prev
+      );
+      setToggleFeedback({
+        type: 'ok',
+        text:
+          field === 'wallet_topup_enabled'
+            ? nextValue
+              ? 'تم تفعيل استقبال طلبات شحن المحافظ للعملاء.'
+              : 'تم إيقاف استقبال طلبات شحن المحافظ مؤقتاً.'
+            : nextValue
+              ? 'تم تفعيل الشراء عبر رصيد المحفظة فقط بنجاح.'
+              : 'تم السماح بالشراء المباشر بجانب رصيد المحفظة.',
+      });
+    } catch {
+      setToggleFeedback({ type: 'err', text: 'تعذر الاتصال بالخادم لتحديث إعدادات المحفظة.' });
+    } finally {
+      setTogglingField(null);
+    }
+  };
+
   if (checkingAuth) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-[#040B1A]">
@@ -583,6 +674,10 @@ export function AdminDashboard() {
     ? orders.filter((o) => ['pending_review', 'under_review', 'needs_edit'].includes(o.status)).length
     : overview?.kpis.pendingOrdersCount || 0;
 
+  const pendingTopupsBadge = walletTopups.length
+    ? walletTopups.filter((t) => ['pending_review', 'under_review', 'needs_edit'].includes(t.status)).length
+    : walletStats.pendingTopupsCount || overview?.kpis.pendingTopupsCount || 0;
+
   const openSupportBadge = supportMessages.filter((m) => m.status !== 'resolved').length;
 
   const allTabs: Array<{
@@ -603,6 +698,13 @@ export function AdminDashboard() {
       liveCount: analyticsData?.kpis.liveNowCount,
     },
     { id: 'orders', label: 'الطلبات والمراجعة', icon: ClipboardList, badge: pendingOrdersBadge },
+    {
+      id: 'wallet_topups',
+      perm: 'orders',
+      label: 'طلبات شحن المحافظ',
+      icon: Coins,
+      badge: pendingTopupsBadge,
+    },
     { id: 'rates', label: 'إدارة التسعير', icon: Tag },
     { id: 'payments', label: 'الدفع والمحافظ', icon: Wallet },
     { id: 'users', label: 'العملاء والتوثيق', icon: Users },
@@ -667,10 +769,19 @@ export function AdminDashboard() {
       const parsed = new URL(actionUrl, window.location.origin);
       const tab = parsed.searchParams.get('tab') as AdminTab | null;
       const orderId = parsed.searchParams.get('orderId');
+      const topupId = parsed.searchParams.get('topupId');
       if (orderId) setInitialOrderId(orderId);
+      if (topupId) setInitialTopupId(topupId);
       if (tab === 'analytics' && actor.permissions.includes('overview')) {
         setActiveTab('analytics');
-      } else if (tab && tab !== 'analytics' && actor.permissions.includes(tab)) {
+      } else if (tab === 'wallet_topups' && actor.permissions.includes('orders')) {
+        setActiveTab('wallet_topups');
+      } else if (
+        tab &&
+        tab !== 'analytics' &&
+        tab !== 'wallet_topups' &&
+        actor.permissions.includes(tab)
+      ) {
         setActiveTab(tab);
       }
       reloadCurrentActorData();
@@ -731,8 +842,12 @@ export function AdminDashboard() {
 
   const buyEnabled = rates?.buy_enabled ?? overview?.rates?.buy_enabled ?? true;
   const sellEnabled = rates?.sell_enabled ?? overview?.rates?.sell_enabled ?? true;
+  const walletTopupEnabled =
+    walletSettings?.wallet_topup_enabled ?? overview?.walletSettings?.wallet_topup_enabled ?? true;
+  const walletBuyOnly =
+    walletSettings?.wallet_buy_only ?? overview?.walletSettings?.wallet_buy_only ?? true;
   const effectiveAdminDevicesCount = Math.max(totalAdminPushSubs, serverSubscribedCount, myAdminPushSubs);
-  const bellBadgeCount = unreadAlertsCount > 0 ? unreadAlertsCount : pendingOrdersBadge;
+  const bellBadgeCount = unreadAlertsCount > 0 ? unreadAlertsCount : pendingOrdersBadge + pendingTopupsBadge;
 
   return (
     <div className="min-h-dvh bg-[#040B1A] text-slate-100 relative overflow-x-hidden">
@@ -1123,12 +1238,16 @@ export function AdminDashboard() {
               overview={overview}
               buyEnabled={buyEnabled}
               sellEnabled={sellEnabled}
+              walletTopupEnabled={walletTopupEnabled}
+              walletBuyOnly={walletBuyOnly}
               canEditRates={actor.permissions.includes('rates')}
               canViewOrders={actor.permissions.includes('orders')}
               togglingField={togglingField}
               toggleFeedback={toggleFeedback}
               onToggleTrade={handleToggleTrade}
+              onToggleWalletSetting={handleToggleWalletSetting}
               onViewAllOrders={() => setActiveTab('orders')}
+              onViewWalletTopups={() => setActiveTab('wallet_topups')}
               onInspectOrder={(orderId) => {
                 setInitialOrderId(orderId);
                 setActiveTab('orders');
@@ -1158,8 +1277,21 @@ export function AdminDashboard() {
             />
           )}
 
+          {activeTab === 'wallet_topups' && actor.permissions.includes('orders') && (
+            <AdminWalletTopupsTab
+              topups={walletTopups}
+              stats={walletStats}
+              initialTopupId={initialTopupId}
+              onReload={reloadCurrentActorData}
+            />
+          )}
+
           {activeTab === 'rates' && actor.permissions.includes('rates') && rates && (
-            <AdminRatesTab rates={rates} onReload={reloadCurrentActorData} />
+            <AdminRatesTab
+              rates={rates}
+              walletSettings={walletSettings}
+              onReload={reloadCurrentActorData}
+            />
           )}
 
           {activeTab === 'payments' && actor.permissions.includes('payments') && (

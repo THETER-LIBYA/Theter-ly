@@ -3,7 +3,8 @@ import { requireAdminPermission } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { dispatchNotification } from '@/lib/push';
 import { getClientIp, sanitizeUrl, verifyOrigin } from '@/lib/security';
-import { OrderStatus } from '@/lib/types';
+import type { OrderStatus } from '@/lib/types';
+import { isWalletFundedBuyOrder } from '@/lib/wallet';
 
 const STATUS_TEMPLATE_MAP: Partial<Record<OrderStatus, string>> = {
   under_review: 'order_under_review',
@@ -59,6 +60,21 @@ export async function PATCH(
     );
   }
 
+  const walletMetaPrecheck = await db.getWalletOrderMeta(order.id);
+  if (
+    (order.status === 'rejected' || order.status === 'cancelled') &&
+    nextStatus !== order.status &&
+    (walletMetaPrecheck?.wallet_refunded_at || isWalletFundedBuyOrder(order, walletMetaPrecheck))
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          'تم استرداد مبلغ هذا الطلب إلى محفظة العميل مسبقاً؛ لا يمكن إعادة تفعيله ويجب إنشاء طلب جديد.',
+      },
+      { status: 400 }
+    );
+  }
+
   const note = body.adminNotes !== undefined ? body.adminNotes.trim() : (order.admin_notes || '');
   const outboundRef =
     body.outboundTransferRef !== undefined
@@ -85,6 +101,27 @@ export async function PATCH(
       note: note || `تحديث الحالة إلى ${nextStatus}`,
     }
   );
+
+  // Automatic refund to ZarnixPay LYD wallet if a wallet-funded buy order is rejected or cancelled
+  let walletRefundedAmount = 0;
+  let walletBalanceAfterLyd: number | null = null;
+  if (nextStatus === 'rejected' || nextStatus === 'cancelled') {
+    const walletMeta = await db.getWalletOrderMeta(order.id);
+    if (isWalletFundedBuyOrder(order, walletMeta)) {
+      const refundRes = await db.refundUserWalletForOrder({
+        orderId: order.id,
+        orderNumber: order.order_number,
+        userId: order.user_id,
+        fallbackAmountLyd: Number(order.lyd_amount),
+        actorId: admin.actorId || 'super_admin',
+        reason: `استرداد تلقائي لطلب الشراء #${order.order_number} بعد ${nextStatus === 'rejected' ? 'الرفض' : 'الإلغاء'}`,
+      });
+      if (refundRes.refunded) {
+        walletRefundedAmount = refundRes.amountLyd;
+        walletBalanceAfterLyd = refundRes.balanceAfterLyd;
+      }
+    }
+  }
 
   // When transitioning to completed for the first time, append immutable ledger entries & update user volume
   if (nextStatus === 'completed' && order.status !== 'completed') {
@@ -147,18 +184,27 @@ export async function PATCH(
       to: nextStatus,
       outboundRef,
       note,
+      walletRefundedAmount,
     },
     ip_address: getClientIp(req),
   });
 
   // Notify customer via In-App + Web Push
   const templateKey = STATUS_TEMPLATE_MAP[nextStatus];
+  const refundSuffix =
+    walletRefundedAmount > 0 && walletBalanceAfterLyd !== null
+      ? ` تم إعادة مبلغ ${walletRefundedAmount.toFixed(3)} د.ل تلقائياً إلى محفظتك (الرصيد الحالي: ${walletBalanceAfterLyd.toFixed(3)} د.ل).`
+      : '';
+
   await dispatchNotification({
     userId: order.user_id,
-    templateKey,
+    templateKey: walletRefundedAmount > 0 ? undefined : templateKey,
     type: 'order_updates',
-    fallbackTitle: `تحديث حالة الطلب #${order.order_number}`,
-    fallbackBody: note || `تم تحديث حالة طلبك إلى ${nextStatus}.`,
+    fallbackTitle:
+      walletRefundedAmount > 0
+        ? `تحديث الطلب #${order.order_number} واسترداد الرصيد`
+        : `تحديث حالة الطلب #${order.order_number}`,
+    fallbackBody: `${note || `تم تحديث حالة طلبك إلى ${nextStatus}.`}${refundSuffix}`,
     vars: {
       order_number: order.order_number,
       order_type: order.type === 'buy' ? 'شراء USDT' : 'بيع USDT',
@@ -171,5 +217,10 @@ export async function PATCH(
   });
 
   const history = await db.getOrderHistory(order.id);
-  return NextResponse.json({ ok: true, order: updated, history });
+  return NextResponse.json({
+    ok: true,
+    order: updated,
+    history,
+    walletRefundedAmount,
+  });
 }
