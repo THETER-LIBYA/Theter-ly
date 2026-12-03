@@ -7,6 +7,8 @@ import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
 import { sanitizeUrl, verifyOrigin } from '@/lib/security';
 import { roundLyd } from '@/lib/wallet';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) {
@@ -22,14 +24,17 @@ export async function GET(req: NextRequest) {
     getOrRefreshRates(false),
   ]);
 
-  return NextResponse.json({
-    wallet: balance,
-    settings,
-    topups,
-    transactions,
-    paymentAccounts,
-    buyRate: Number(rates.buy_rate),
-  });
+  return NextResponse.json(
+    {
+      wallet: balance,
+      settings,
+      topups,
+      transactions,
+      paymentAccounts,
+      buyRate: Number(rates.buy_rate),
+    },
+    { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+  );
 }
 
 export async function POST(req: NextRequest) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,6 +38,35 @@ export function SellOrderForm({
   networkSettings: NetworkControlSettings;
 }) {
   const router = useRouter();
+  const [syncedRates, setSyncedRates] = useState<ExchangeRates | null>(null);
+  const liveRates = syncedRates ?? rates;
+
+  useEffect(() => {
+    let active = true;
+    const syncRates = async () => {
+      try {
+        const res = await fetch('/api/rates', { cache: 'no-store' });
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as { rates?: ExchangeRates };
+        if (active && data.rates) setSyncedRates(data.rates);
+      } catch {
+        // Ignore transient background refresh errors
+      }
+    };
+    void syncRates();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncRates();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
 
   const enabledNetworks = useMemo<CryptoNetwork[]>(() => {
     const list: CryptoNetwork[] = [];
@@ -85,7 +114,7 @@ export function SellOrderForm({
   const activeWallet =
     networkWallets.find((w) => w.id === selectedWalletId) || networkWallets[0] || null;
   const numericUsdt = parseFloat(usdtAmount) || 0;
-  const calculatedLyd = Math.round(numericUsdt * Number(rates.sell_rate) * 1000) / 1000;
+  const calculatedLyd = Math.round(numericUsdt * Number(liveRates.sell_rate) * 1000) / 1000;
   const exceedsDailyLimit = dailyLimit ? numericUsdt > dailyLimit.remainingUsdt : false;
 
   const copyAddress = async () => {
@@ -98,7 +127,7 @@ export function SellOrderForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!rates.sell_enabled) {
+    if (!liveRates.sell_enabled) {
       setError('خدمة بيع USDT متوقفة مؤقتاً');
       return;
     }
@@ -212,7 +241,7 @@ export function SellOrderForm({
         </div>
       )}
 
-      {!rates.sell_enabled && (
+      {!liveRates.sell_enabled && (
         <div className="rounded-2xl bg-amber-500/15 border border-amber-400/40 p-4 text-xs text-amber-200 font-semibold">
           خدمة بيع USDT متوقفة مؤقتاً من قبل الإدارة.
         </div>
@@ -230,7 +259,7 @@ export function SellOrderForm({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-white">1. كمية البيع</h2>
             <span className="text-xs text-sky-300 font-semibold tabular-nums">
-              سعر البيع: {Number(rates.sell_rate).toFixed(3)} د.ل
+              سعر البيع: {Number(liveRates.sell_rate).toFixed(3)} د.ل
             </span>
           </div>
 
@@ -240,11 +269,11 @@ export function SellOrderForm({
               <input
                 type="number"
                 step="0.01"
-                min={rates.min_order_usdt}
+                min={liveRates.min_order_usdt}
                 max={
                   dailyLimit
-                    ? Math.min(rates.max_order_usdt, dailyLimit.dailyLimitUsdt)
-                    : rates.max_order_usdt
+                    ? Math.min(liveRates.max_order_usdt, dailyLimit.dailyLimitUsdt)
+                    : liveRates.max_order_usdt
                 }
                 required
                 dir="ltr"
@@ -257,8 +286,8 @@ export function SellOrderForm({
                 }`}
               />
               <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
-                الحد المسموح للطلب: {rates.min_order_usdt} –{' '}
-                {dailyLimit ? Math.min(rates.max_order_usdt, dailyLimit.remainingUsdt) : rates.max_order_usdt} USDT
+                الحد المسموح للطلب: {liveRates.min_order_usdt} –{' '}
+                {dailyLimit ? Math.min(liveRates.max_order_usdt, dailyLimit.remainingUsdt) : liveRates.max_order_usdt} USDT
               </p>
               {exceedsDailyLimit && dailyLimit && (
                 <p className="text-[11px] text-rose-300 font-bold mt-1">
@@ -518,7 +547,7 @@ export function SellOrderForm({
 
         <button
           type="submit"
-          disabled={submitting || !rates.sell_enabled || noNetworksEnabled || !activeWallet}
+          disabled={submitting || !liveRates.sell_enabled || noNetworksEnabled || !activeWallet}
           className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-xl hover:brightness-105 disabled:opacity-60 transition cursor-pointer"
         >
           {submitting ? (

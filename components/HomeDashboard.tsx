@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
@@ -111,10 +111,39 @@ export function HomeDashboard({
   dailyLimit,
   walletBalanceLyd = 0,
 }: HomeDashboardProps) {
-  const [rates, setRates] = useState<ExchangeRates>(initialRates);
+  const [syncedRates, setSyncedRates] = useState<ExchangeRates | null>(null);
+  const rates = syncedRates ?? initialRates;
+  const setRates = setSyncedRates;
   const [refreshing, setRefreshing] = useState(false);
   const [pausedNotice, setPausedNotice] = useState<'buy' | 'sell' | 'maintenance' | null>(null);
   const [hoursModalOpen, setHoursModalOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncRates = async () => {
+      try {
+        const res = await fetch('/api/rates', { cache: 'no-store' });
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as { rates?: ExchangeRates };
+        if (active && data.rates) setSyncedRates(data.rates);
+      } catch {
+        // Ignore transient background refresh errors
+      }
+    };
+    void syncRates();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncRates();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
 
   const handleRefreshRates = async () => {
     if (refreshing) return;

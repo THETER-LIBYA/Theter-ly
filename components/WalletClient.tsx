@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -80,6 +80,8 @@ export function WalletClient({
   const [settings, setSettings] = useState<WalletControlSettings>(initialSettings);
   const [topups, setTopups] = useState<WalletTopupRequest[]>(initialTopups);
   const [transactions, setTransactions] = useState<WalletTransaction[]>(initialTransactions);
+  const [syncedBuyRate, setSyncedBuyRate] = useState<number | null>(null);
+  const currentBuyRate = syncedBuyRate ?? buyRate;
 
   const defaultAmount =
     suggestedAmountLyd && suggestedAmountLyd >= initialSettings.min_topup_lyd
@@ -127,7 +129,7 @@ export function WalletClient({
     accountsForMethod.find((a) => a.id === selectedAccountId) || accountsForMethod[0] || null;
 
   const numericAmount = parseFloat(amountLyd) || 0;
-  const currentPowerUsdt = buyRate > 0 ? balance.balance_lyd / buyRate : 0;
+  const currentPowerUsdt = currentBuyRate > 0 ? balance.balance_lyd / currentBuyRate : 0;
   const pendingTopupsTotalLyd = topups
     .filter((t) => ['pending_review', 'under_review', 'needs_edit'].includes(t.status))
     .reduce((acc, t) => acc + Number(t.amount_lyd || 0), 0);
@@ -142,21 +144,82 @@ export function WalletClient({
     }
   };
 
-  const refreshWalletData = async () => {
-    const res = await fetch('/api/wallet', { cache: 'no-store' });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        wallet: WalletBalanceRecord;
-        settings: WalletControlSettings;
-        topups: WalletTopupRequest[];
-        transactions: WalletTransaction[];
-      };
-      setBalance(data.wallet);
-      setSettings(data.settings);
-      setTopups(data.topups);
-      setTransactions(data.transactions);
+  const refreshWalletData = useCallback(async () => {
+    try {
+      const res = await fetch('/api/wallet', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          wallet: WalletBalanceRecord;
+          settings: WalletControlSettings;
+          topups: WalletTopupRequest[];
+          transactions: WalletTransaction[];
+          buyRate?: number;
+        };
+        setBalance(data.wallet);
+        setSettings(data.settings);
+        setTopups(data.topups);
+        setTransactions(data.transactions);
+        if (typeof data.buyRate === 'number' && data.buyRate > 0) {
+          setSyncedBuyRate(data.buyRate);
+        }
+      }
+    } catch {
+      // Ignore transient network errors
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const syncWallet = async () => {
+      try {
+        const [walletRes, ratesRes] = await Promise.all([
+          fetch('/api/wallet', { cache: 'no-store' }),
+          fetch('/api/rates', { cache: 'no-store' }),
+        ]);
+        if (!active) return;
+        if (walletRes.ok) {
+          const data = (await walletRes.json()) as {
+            wallet: WalletBalanceRecord;
+            settings: WalletControlSettings;
+            topups: WalletTopupRequest[];
+            transactions: WalletTransaction[];
+            buyRate?: number;
+          };
+          if (!active) return;
+          setBalance(data.wallet);
+          setSettings(data.settings);
+          setTopups(data.topups);
+          setTransactions(data.transactions);
+          if (typeof data.buyRate === 'number' && data.buyRate > 0) {
+            setSyncedBuyRate(data.buyRate);
+          }
+        }
+        if (ratesRes.ok) {
+          const rData = (await ratesRes.json()) as { rates?: { buy_rate?: number } };
+          const nextRate = Number(rData.rates?.buy_rate);
+          if (active && Number.isFinite(nextRate) && nextRate > 0) {
+            setSyncedBuyRate(nextRate);
+          }
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void syncWallet();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncWallet();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
 
   const handleReceiptUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -298,7 +361,7 @@ export function WalletClient({
             <p className="text-xs text-slate-300 mt-1 tabular-nums">
               القدرة الشرائية التقريبية:{' '}
               <span className="text-white font-bold">{currentPowerUsdt.toFixed(2)} USDT</span>{' '}
-              <span className="text-slate-400">(بسعر {buyRate.toFixed(3)} د.ل)</span>
+              <span className="text-slate-400">(بسعر {currentBuyRate.toFixed(3)} د.ل)</span>
             </p>
           </div>
 
@@ -389,19 +452,21 @@ export function WalletClient({
               </span>
             </div>
 
-            <div className="relative">
+            <div
+              dir="ltr"
+              className="flex items-center justify-between gap-3 rounded-2xl bg-[#071124] border border-white/15 px-4 focus-within:border-[#10F5A6] transition"
+            >
               <input
                 type="number"
                 step="0.01"
                 min={settings.min_topup_lyd}
                 max={settings.max_topup_lyd}
                 required
-                dir="ltr"
                 value={amountLyd}
                 onChange={(e) => setAmountLyd(e.target.value)}
-                className="w-full rounded-2xl bg-[#071124] border border-white/15 px-4 py-3.5 text-xl font-extrabold text-white tabular-nums focus:border-[#10F5A6] outline-none"
+                className="w-full min-w-0 bg-transparent py-3.5 text-xl font-extrabold text-white tabular-nums outline-none"
               />
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#10F5A6]">
+              <span className="text-xs font-extrabold text-[#10F5A6] shrink-0 select-none">
                 LYD
               </span>
             </div>

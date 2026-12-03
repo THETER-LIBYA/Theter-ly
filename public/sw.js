@@ -10,7 +10,7 @@ const STATIC_ASSETS = [
   '/images/promo-banner.jpg',
 ];
 
-const PRIVATE_PREFIXES = ['/api', '/admin', '/orders', '/buy', '/sell', '/account', '/login', '/notifications', '/_next'];
+const PRIVATE_PREFIXES = ['/api', '/admin', '/orders', '/buy', '/sell', '/wallet', '/account', '/login', '/notifications', '/_next'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

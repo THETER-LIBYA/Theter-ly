@@ -102,9 +102,9 @@
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "2026-12-03T10:41:08.584Z",
+    "last_fetched_at": "2026-12-03T11:01:30.367Z",
     "updated_by": null,
-    "updated_at": "2026-12-03T10:41:08.584Z",
+    "updated_at": "2026-12-03T11:01:30.367Z",
     "unverified_daily_limit_usdt": 100,
     "verified_daily_limit_usdt": 1000
   },
@@ -606,8 +606,8 @@
         "deviceType": "mobile",
         "os": "android",
         "isPwa": true,
-        "lastSeenAt": "2026-12-03T10:41:08.266Z",
-        "startedAt": "2026-12-03T10:29:08.039Z"
+        "lastSeenAt": "2026-12-03T10:57:52.989Z",
+        "startedAt": "2026-12-03T10:54:55.129Z"
       }
     },
     "recentEvents": [
@@ -623,6 +623,6 @@
         "createdAt": "2026-12-03T08:39:43.413Z"
       }
     ],
-    "updatedAt": "2026-12-03T10:38:06.118Z"
+    "updatedAt": "2026-12-03T10:57:52.995Z"
   }
 }

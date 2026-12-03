@@ -75,7 +75,7 @@ export async function getOrRefreshRates(forceRefresh = false): Promise<{
   const shouldSync =
     current.auto_update_enabled &&
     current.source === 'prices_ly' &&
-    (forceRefresh || isNeverSynced || ageMs > 1000 * 60 * 5);
+    (forceRefresh || isNeverSynced || ageMs > 1000 * 60);
 
   if (!shouldSync) {
     return { rates: current, syncedFromPricesLy: false };

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -47,16 +47,65 @@ export function BuyOrderForm({
   networkSettings: NetworkControlSettings;
 }) {
   const router = useRouter();
+  const [syncedRates, setSyncedRates] = useState<ExchangeRates | null>(null);
+  const [syncedWalletBalance, setSyncedWalletBalance] = useState<WalletBalanceRecord | null>(null);
+
+  const liveRates = syncedRates ?? rates;
+  const liveWalletBalance = syncedWalletBalance ?? walletBalance;
+
+  useEffect(() => {
+    let active = true;
+    const syncLive = async () => {
+      try {
+        const [ratesRes, walletRes] = await Promise.all([
+          fetch('/api/rates', { cache: 'no-store' }),
+          fetch('/api/wallet', { cache: 'no-store' }),
+        ]);
+        if (!active) return;
+        if (ratesRes.ok) {
+          const rData = (await ratesRes.json()) as { rates?: ExchangeRates };
+          if (active && rData.rates) setSyncedRates(rData.rates);
+        }
+        if (walletRes.ok) {
+          const wData = (await walletRes.json()) as { wallet?: WalletBalanceRecord };
+          if (active && wData.wallet) setSyncedWalletBalance(wData.wallet);
+        }
+      } catch {
+        // Ignore transient background refresh errors
+      }
+    };
+
+    void syncLive();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncLive();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
+
   const maxAffordableUsdt =
-    Number(rates.buy_rate) > 0 ? Math.floor((walletBalance.balance_lyd / Number(rates.buy_rate)) * 100) / 100 : 0;
+    Number(liveRates.buy_rate) > 0
+      ? Math.floor((liveWalletBalance.balance_lyd / Number(liveRates.buy_rate)) * 100) / 100
+      : 0;
 
   const initialSuggestedUsdt = useMemo(() => {
     const cap = dailyLimit ? Math.floor(dailyLimit.remainingUsdt) : rates.max_order_usdt;
-    if (walletSettings.wallet_buy_only && maxAffordableUsdt >= rates.min_order_usdt) {
-      return Math.max(rates.min_order_usdt, Math.min(100, cap, Math.floor(maxAffordableUsdt)));
+    const initialAffordable =
+      Number(rates.buy_rate) > 0
+        ? Math.floor((walletBalance.balance_lyd / Number(rates.buy_rate)) * 100) / 100
+        : 0;
+    if (walletSettings.wallet_buy_only && initialAffordable >= rates.min_order_usdt) {
+      return Math.max(rates.min_order_usdt, Math.min(100, cap, Math.floor(initialAffordable)));
     }
     return Math.max(rates.min_order_usdt, Math.min(100, cap || rates.min_order_usdt));
-  }, [dailyLimit, maxAffordableUsdt, rates.max_order_usdt, rates.min_order_usdt, walletSettings.wallet_buy_only]);
+  }, [dailyLimit, rates.buy_rate, rates.max_order_usdt, rates.min_order_usdt, walletBalance.balance_lyd, walletSettings.wallet_buy_only]);
 
   const [usdtAmount, setUsdtAmount] = useState(String(initialSuggestedUsdt));
   const [payMode, setPayMode] = useState<'wallet_lyd' | 'direct_bank'>('wallet_lyd');
@@ -110,11 +159,11 @@ export function BuyOrderForm({
     accountsForMethod.find((a) => a.id === selectedAccountId) || accountsForMethod[0] || null;
 
   const numericUsdt = parseFloat(usdtAmount) || 0;
-  const calculatedLyd = Math.round(numericUsdt * Number(rates.buy_rate) * 1000) / 1000;
+  const calculatedLyd = Math.round(numericUsdt * Number(liveRates.buy_rate) * 1000) / 1000;
   const exceedsDailyLimit = dailyLimit ? numericUsdt > dailyLimit.remainingUsdt : false;
   const insufficientWallet =
-    usingWallet && (walletBalance.balance_lyd <= 0 || calculatedLyd > walletBalance.balance_lyd);
-  const shortfallLyd = Math.max(0, Math.round((calculatedLyd - walletBalance.balance_lyd) * 1000) / 1000);
+    usingWallet && (liveWalletBalance.balance_lyd <= 0 || calculatedLyd > liveWalletBalance.balance_lyd);
+  const shortfallLyd = Math.max(0, Math.round((calculatedLyd - liveWalletBalance.balance_lyd) * 1000) / 1000);
 
   const copyValue = async (key: string, val: string) => {
     await navigator.clipboard.writeText(val);
@@ -149,7 +198,7 @@ export function BuyOrderForm({
     e.preventDefault();
     setError('');
 
-    if (!rates.buy_enabled) {
+    if (!liveRates.buy_enabled) {
       setError('خدمة شراء USDT متوقفة مؤقتاً');
       return;
     }
@@ -180,7 +229,7 @@ export function BuyOrderForm({
     }
     if (usingWallet && insufficientWallet) {
       setError(
-        `رصيد محفظتك الحالي (${walletBalance.balance_lyd.toFixed(3)} د.ل) غير كافٍ. يرجى شحن المحفظة بمبلغ ${shortfallLyd.toFixed(3)} د.ل أولاً.`
+        `رصيد محفظتك الحالي (${liveWalletBalance.balance_lyd.toFixed(3)} د.ل) غير كافٍ. يرجى شحن المحفظة بمبلغ ${shortfallLyd.toFixed(3)} د.ل أولاً.`
       );
       return;
     }
@@ -257,7 +306,7 @@ export function BuyOrderForm({
           <div className="min-w-0">
             <div className="text-xs text-slate-300 font-semibold">رصيد محفظتك المتاح للشراء</div>
             <div className="text-lg font-extrabold text-white tabular-nums mt-0.5">
-              {Number(walletBalance.balance_lyd).toFixed(3)}{' '}
+              {Number(liveWalletBalance.balance_lyd).toFixed(3)}{' '}
               <span className="text-xs text-[#10F5A6]">د.ل</span>
               <span className="text-xs font-normal text-slate-400 mx-2">
                 (يكفي ≈ {maxAffordableUsdt.toFixed(2)} USDT)
@@ -356,36 +405,38 @@ export function BuyOrderForm({
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-white">1. مبلغ الشراء (USDT)</span>
             <span className="text-slate-400 tabular-nums">
-              الحد: {rates.min_order_usdt} – {rates.max_order_usdt} USDT
+              الحد: {liveRates.min_order_usdt} – {liveRates.max_order_usdt} USDT
             </span>
           </div>
 
-          <div className="relative">
+          <div
+            dir="ltr"
+            className="flex items-center justify-between gap-3 rounded-2xl bg-[#071124] border border-white/15 px-4 focus-within:border-[#10F5A6] transition"
+          >
             <input
               type="number"
               step="0.01"
-              min={rates.min_order_usdt}
-              max={rates.max_order_usdt}
+              min={liveRates.min_order_usdt}
+              max={liveRates.max_order_usdt}
               required
-              dir="ltr"
               value={usdtAmount}
               onChange={(e) => setUsdtAmount(e.target.value)}
-              className="w-full rounded-2xl bg-[#071124] border border-white/15 px-4 py-3.5 text-xl font-extrabold text-white tabular-nums focus:border-[#10F5A6] outline-none"
+              className="w-full min-w-0 bg-transparent py-3.5 text-xl font-extrabold text-white tabular-nums outline-none"
             />
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#10F5A6]">
+            <span className="text-xs font-extrabold text-[#10F5A6] shrink-0 select-none">
               USDT
             </span>
           </div>
 
-          {usingWallet && maxAffordableUsdt >= rates.min_order_usdt && (
+          {usingWallet && maxAffordableUsdt >= liveRates.min_order_usdt && (
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>يمكنك استخدام كامل رصيد محفظتك المتاح</span>
               <button
                 type="button"
                 onClick={() => {
                   const cap = dailyLimit
-                    ? Math.min(maxAffordableUsdt, dailyLimit.remainingUsdt, rates.max_order_usdt)
-                    : Math.min(maxAffordableUsdt, rates.max_order_usdt);
+                    ? Math.min(maxAffordableUsdt, dailyLimit.remainingUsdt, liveRates.max_order_usdt)
+                    : Math.min(maxAffordableUsdt, liveRates.max_order_usdt);
                   setUsdtAmount(String(Math.floor(cap * 100) / 100));
                 }}
                 className="text-[#10F5A6] font-bold hover:underline cursor-pointer"
@@ -417,7 +468,7 @@ export function BuyOrderForm({
                 {calculatedLyd.toFixed(3)} د.ل
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
-                بسعر {Number(rates.buy_rate).toFixed(3)} د.ل
+                بسعر {Number(liveRates.buy_rate).toFixed(3)} د.ل
               </div>
             </div>
           </div>
@@ -429,13 +480,13 @@ export function BuyOrderForm({
                 <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
                 <div className="space-y-1 text-xs">
                   <p className="font-extrabold text-amber-200">
-                    {walletBalance.balance_lyd <= 0
+                    {liveWalletBalance.balance_lyd <= 0
                       ? 'محفظتك فارغة حالياً — يرجى شحن المحفظة قبل الشراء'
                       : 'رصيد محفظتك غير كافٍ لإتمام هذه العملية'}
                   </p>
                   <p className="text-amber-100/90 leading-relaxed tabular-nums">
                     المطلوب للشراء: <strong>{calculatedLyd.toFixed(3)} د.ل</strong> · رصيدك الحالي:{' '}
-                    <strong>{walletBalance.balance_lyd.toFixed(3)} د.ل</strong> · ينقصك:{' '}
+                    <strong>{liveWalletBalance.balance_lyd.toFixed(3)} د.ل</strong> · ينقصك:{' '}
                     <strong className="text-white">{shortfallLyd.toFixed(3)} د.ل</strong>
                   </p>
                 </div>
