@@ -17,7 +17,7 @@ export default async function WalletPage({
 }: {
   searchParams: Promise<{ amount?: string }>;
 }) {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/wallet');
   const sp = await searchParams;
   const parsedSuggested = sp?.amount ? Number(sp.amount) : undefined;
   const suggestedAmountLyd =

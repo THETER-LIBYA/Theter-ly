@@ -38,6 +38,7 @@ interface HomeDashboardProps {
   unreadNotifications: number;
   dailyLimit?: DailyLimitSummary;
   walletBalanceLyd?: number;
+  isGuest?: boolean;
 }
 
 const ORDER_STATUS_META: Record<
@@ -110,6 +111,7 @@ export function HomeDashboard({
   unreadNotifications,
   dailyLimit,
   walletBalanceLyd = 0,
+  isGuest = false,
 }: HomeDashboardProps) {
   const [syncedRates, setSyncedRates] = useState<ExchangeRates | null>(null);
   const rates = syncedRates ?? initialRates;
@@ -117,6 +119,15 @@ export function HomeDashboard({
   const [refreshing, setRefreshing] = useState(false);
   const [pausedNotice, setPausedNotice] = useState<'buy' | 'sell' | 'maintenance' | null>(null);
   const [hoursModalOpen, setHoursModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isGuest || user) return;
+    try {
+      document.cookie = 'tl_guest=1; path=/; SameSite=Lax';
+    } catch {
+      // Ignore cookie write errors
+    }
+  }, [isGuest, user]);
 
   useEffect(() => {
     let active = true;
@@ -171,6 +182,7 @@ export function HomeDashboard({
       siteContent={siteContent}
       user={user}
       unreadNotifications={unreadNotifications}
+      allowGuestNav={Boolean(isGuest)}
     >
       {siteContent.maintenance_mode && (
         <div className="mb-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 p-3.5 text-center text-xs sm:text-sm text-amber-200 font-semibold">
@@ -215,7 +227,7 @@ export function HomeDashboard({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h1 className="text-sm sm:text-base font-bold text-white truncate">
-                    {user ? `مرحباً، ${user.full_name}` : 'مرحباً بك في ZarnixPay'}
+                    {user ? `مرحباً، ${user.full_name}` : 'تصفح كزائر — ZarnixPay'}
                   </h1>
                   {user?.kyc_status === 'verified' && (
                     <CheckCircle2 className="w-4 h-4 text-[#10F5A6] shrink-0 fill-[#10F5A6]/20" />
@@ -238,11 +250,17 @@ export function HomeDashboard({
                         : user.kyc_status === 'pending'
                           ? `التوثيق قيد المراجعة · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '100'} USDT`
                           : `حساب أساسي (${dailyLimit?.dailyLimitUsdt ?? 100} USDT/يوم) · وثّق لرفع الحد`
-                    : 'اضغط لتسجيل الدخول عبر رمز التحقق'}
+                    : 'سجّل دخولك برقم الهاتف لإتمام عمليات الشراء والبيع'}
                 </p>
               </div>
             </div>
-            <ChevronLeft className="w-5 h-5 text-slate-300 group-hover:-translate-x-0.5 transition-transform shrink-0" />
+            {user ? (
+              <ChevronLeft className="w-5 h-5 text-slate-300 group-hover:-translate-x-0.5 transition-transform shrink-0" />
+            ) : (
+              <span className="px-3 py-1.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0">
+                دخول / تسجيل
+              </span>
+            )}
           </Link>
 
           {/* Currency Rates Card */}
@@ -314,7 +332,7 @@ export function HomeDashboard({
           </motion.section>
 
           {/* Wallet Balance & Quick Top-up Strip */}
-          {user && (
+          {user ? (
             <div className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/20">
               <Link href="/wallet" className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
@@ -325,6 +343,28 @@ export function HomeDashboard({
                   <p className="text-base font-extrabold text-white tabular-nums leading-tight mt-0.5">
                     {Number(walletBalanceLyd).toFixed(3)}{' '}
                     <span className="text-xs font-bold text-[#10F5A6]">د.ل</span>
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/wallet"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-[#10F5A6]/40 text-[#10F5A6] font-extrabold text-xs inline-flex items-center gap-1.5 transition shrink-0"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>شحن المحفظة</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/20">
+              <Link href="/wallet" className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">محفظة الدينار الليبي</p>
+                  <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                    اشحن بالدينار واشترِ USDT في ثوانٍ
                   </p>
                 </div>
               </Link>

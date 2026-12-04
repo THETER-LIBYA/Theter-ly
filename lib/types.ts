@@ -370,6 +370,50 @@ export interface SupportMessage {
   updated_at: string;
 }
 
+export interface SupportChatTurn {
+  id: string;
+  sender: 'user' | 'admin' | 'welcome';
+  sender_name: string;
+  text: string;
+  created_at: string;
+}
+
+export interface SupportChatMeta {
+  __chat_v1: true;
+  owner_key: string;
+  user_id: string | null;
+  is_registered: boolean;
+  unread_by_admin: number;
+  unread_by_user: number;
+  turns: SupportChatTurn[];
+}
+
+export interface PublicSupportChatThread {
+  id: string;
+  name: string;
+  phone: string;
+  status: SupportMessage['status'];
+  unread_by_user: number;
+  turns: SupportChatTurn[];
+  updated_at: string;
+}
+
+export interface AdminSupportChatThread {
+  id: string;
+  name: string;
+  phone: string;
+  subject: string;
+  status: SupportMessage['status'];
+  is_registered: boolean;
+  user_id: string | null;
+  unread_by_admin: number;
+  unread_by_user: number;
+  last_message: string;
+  turns: SupportChatTurn[];
+  created_at: string;
+  updated_at: string;
+}
+
 export type StaffRole = string;
 
 export type AdminPermission =

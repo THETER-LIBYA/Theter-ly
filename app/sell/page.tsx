@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function SellPage() {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/sell');
   const [{ rates }, wallets, siteContent, notifs, userOrders, networkSettings] = await Promise.all([
     getOrRefreshRates(false),
     db.listPlatformWallets(true),

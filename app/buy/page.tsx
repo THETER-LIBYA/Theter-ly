@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BuyPage() {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/buy');
   const [
     { rates },
     paymentAccounts,

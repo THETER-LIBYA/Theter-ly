@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { AppShell } from '@/components/AppShell';
 import { HomeDashboard } from '@/components/HomeDashboard';
 import { JsonLd } from '@/components/JsonLd';
@@ -12,11 +13,17 @@ import type { Order } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ guest?: string }>;
+}) {
   const baseUrl = getOfficialSiteUrl();
-  const [siteContent, user] = await Promise.all([
+  const [siteContent, user, params, cookieStore] = await Promise.all([
     db.getSiteContent(),
     getSessionUser(),
+    searchParams,
+    cookies(),
   ]);
 
   const brandDisplayName =
@@ -53,14 +60,33 @@ export default async function HomePage() {
       name: brandDisplayName,
       applicationCategory: 'FinanceApplication',
       operatingSystem: 'Android, iOS, Web',
-      description: 'منصة ZarnixPay لشراء وبيع USDT بالدينار الليبي مباشرة عبر LYPay وOnePay وشبكة TRON.',
+      description: 'منصة ZarnixPay لشراء وبيع USDT بالدينار الليبي مباشرة عبر LYPay وOnePay وشبكتي BNB (BEP20) وTRON (TRC20).',
     },
   ];
 
   const gateSiteContent = { ...siteContent, public_pages_json: {} };
+  const isGuestMode =
+    !user && (params.guest === '1' || cookieStore.get('tl_guest')?.value === '1');
 
-  // 1. Unauthenticated -> Show Login / Register Screen first
+  // 1. Unauthenticated -> Guest Preview Dashboard OR Login / Register Screen
   if (!user) {
+    if (isGuestMode) {
+      const { rates } = await getOrRefreshRates(false);
+      return (
+        <>
+          <JsonLd data={schemaData} />
+          <HomeDashboard
+            initialRates={rates}
+            siteContent={siteContent}
+            user={null}
+            recentOrders={[]}
+            unreadNotifications={0}
+            isGuest
+          />
+        </>
+      );
+    }
+
     return (
       <>
         <JsonLd data={schemaData} />

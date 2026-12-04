@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 export default async function StatsPage() {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/stats');
   const [userStats, { rates }, siteContent, notifs, walletBalance] = await Promise.all([
     db.getUserStats(user.id),
     getOrRefreshRates(false),

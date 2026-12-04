@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePWA } from '@/hooks/usePWA';
+import { SupportChatWidget } from './SupportChatWidget';
 import type { AppNotification, SiteContent, User } from '@/lib/types';
 
 interface AppShellProps {
@@ -35,6 +36,7 @@ interface AppShellProps {
   unreadNotifications?: number;
   hideChrome?: boolean;
   hideBottomNav?: boolean;
+  allowGuestNav?: boolean;
 }
 
 function isTargetCopyAllowed(target: EventTarget | null): boolean {
@@ -56,6 +58,7 @@ export function AppShell({
   unreadNotifications = 0,
   hideChrome = false,
   hideBottomNav = false,
+  allowGuestNav = false,
 }: AppShellProps) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -85,9 +88,12 @@ export function AppShell({
   const appNameEn = siteContent?.app_name_en || 'ZarnixPay';
   const taglineAr = siteContent?.tagline_ar || 'آمن .. سريع .. بكل ثقة';
   const logoUrl = siteContent?.logo_url || '/images/brand-icon.png';
+  const isGuestNav = Boolean(!user && allowGuestNav);
   const isLockedGate = Boolean(
-    hideBottomNav || !user || !user.terms_accepted_at || !user.onboarding_completed
+    hideBottomNav ||
+      (!isGuestNav && (!user || !user.terms_accepted_at || !user.onboarding_completed))
   );
+  const homeHref = isGuestNav ? '/?guest=1' : '/';
   const activeUnreadCount = polledUnread ?? unreadNotifications;
 
   const refreshLiveNotifications = useCallback(async (showBannerOnNew: boolean) => {
@@ -232,7 +238,7 @@ export function AppShell({
   }
 
   const navItems = [
-    { href: '/', label: 'الرئيسية', icon: Home },
+    { href: homeHref, label: 'الرئيسية', icon: Home },
     { href: '/stats', label: 'الإحصائيات', icon: BarChart3 },
     { href: '/wallet', label: 'المحفظة', icon: Wallet },
     { href: '/account', label: 'حسابي', icon: UserIcon },
@@ -242,7 +248,7 @@ export function AppShell({
   const isPageVisible = (slug: string) => pagesMap[slug]?.is_visible !== false;
 
   const drawerLinks = [
-    { href: '/', label: 'الرئيسية', icon: Home },
+    { href: homeHref, label: 'الرئيسية', icon: Home },
     { href: '/buy', label: 'شراء USDT', icon: ArrowDownLeft },
     { href: '/sell', label: 'بيع USDT', icon: ArrowUpRight },
     { href: '/orders', label: 'سجل العمليات', icon: FileText },
@@ -325,7 +331,7 @@ export function AppShell({
               </div>
             </div>
           ) : (
-            <Link href="/" className="flex items-center gap-2.5 group">
+            <Link href={homeHref} className="flex items-center gap-2.5 group">
               <div className="text-right">
                 <div className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
                   {appNameAr}
@@ -399,7 +405,7 @@ export function AppShell({
         </div>
 
         {/* One-tap External Push Opt-in Banner for Authenticated Users */}
-        {!isLockedGate && pushSupported && pushPermission === 'default' && !isPushSubscribed && !pushPromptDismissed && (
+        {!isLockedGate && Boolean(user) && pushSupported && pushPermission === 'default' && !isPushSubscribed && !pushPromptDismissed && (
           <div className="mb-4 rounded-2xl bg-[#0B1A33]/90 border border-sky-400/30 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
@@ -488,10 +494,11 @@ export function AppShell({
           <div className="max-w-lg lg:max-w-5xl mx-auto grid grid-cols-4 h-16 px-2">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const targetPath = item.href.split('?')[0];
               const active =
-                item.href === '/'
+                targetPath === '/'
                   ? pathname === '/'
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  : pathname === targetPath || pathname.startsWith(`${targetPath}/`);
               return (
                 <Link
                   key={item.href}
@@ -554,7 +561,7 @@ export function AppShell({
               </button>
             </div>
 
-            {user && (
+            {user ? (
               <div className="mt-4 p-3 rounded-2xl bg-[#0C1933] border border-sky-400/20 flex items-center justify-between">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white truncate">{user.full_name}</p>
@@ -575,12 +582,29 @@ export function AppShell({
                   حسابي
                 </Link>
               </div>
+            ) : (
+              <div className="mt-4 p-3.5 rounded-2xl bg-[#0C1933] border border-sky-400/25 flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white">وضع التصفح كزائر</p>
+                  <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                    سجّل دخولك لبدء الشراء والبيع
+                  </p>
+                </div>
+                <Link
+                  href="/login"
+                  onClick={() => setDrawerOpen(false)}
+                  className="px-3 py-1.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                >
+                  دخول
+                </Link>
+              </div>
             )}
 
             <nav className="mt-4 space-y-1 flex-1">
               {drawerLinks.map((link) => {
                 const Icon = link.icon;
-                const active = pathname === link.href;
+                const linkPath = link.href.split('?')[0];
+                const active = pathname === linkPath;
                 return (
                   <Link
                     key={link.href}
@@ -615,6 +639,15 @@ export function AppShell({
             )}
           </aside>
         </div>
+      )}
+
+      {/* Floating Private Support Chat Watermark (Registered Users Only) */}
+      {!isLockedGate && Boolean(user && user.terms_accepted_at && user.onboarding_completed) && user && (
+        <SupportChatWidget
+          user={user}
+          appName={appNameAr}
+          bottomOffsetClass="bottom-20"
+        />
       )}
 
       {/* iOS Safari Installation Guide Modal */}

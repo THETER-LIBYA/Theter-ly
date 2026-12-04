@@ -186,6 +186,7 @@ export function validateFileMagicBytes(buffer: Buffer, mimeType: string): boolea
 export const SESSION_COOKIE_NAME = 'tl_session';
 export const DEVICE_COOKIE_NAME = 'tl_device';
 export const ADMIN_COOKIE_NAME = 'tl_admin_session';
+export const SUPPORT_GUEST_COOKIE_NAME = 'tl_support_guest';
 export const USER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 4; // 4 days persistent sliding session
 export const DEVICE_COOKIE_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year non-authoritative device correlation token
 

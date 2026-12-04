@@ -24,7 +24,7 @@ const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
 };
 
 export default async function OrdersPage() {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/orders');
   const [siteContent, orders, notifs] = await Promise.all([
     db.getSiteContent(),
     db.listOrders({ userId: user.id, limit: 100 }),

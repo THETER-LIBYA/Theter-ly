@@ -17,7 +17,7 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ tab?: string; section?: string; reverify?: string }>;
 }) {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/account');
   const [siteContent, notifs, orders, rates, params] = await Promise.all([
     db.getSiteContent(),
     db.listUserNotifications(user.id, 50),

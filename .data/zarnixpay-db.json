@@ -92,19 +92,19 @@
   "exchange_rates": {
     "id": "default",
     "source": "prices_ly",
-    "base_usd_lyd": 11.36,
+    "base_usd_lyd": 11.32,
     "buy_margin": 0.25,
     "sell_margin": -0.25,
-    "buy_rate": 11.61,
-    "sell_rate": 11.11,
+    "buy_rate": 11.57,
+    "sell_rate": 11.07,
     "auto_update_enabled": true,
     "buy_enabled": true,
     "sell_enabled": true,
     "min_order_usdt": 10,
     "max_order_usdt": 25000,
-    "last_fetched_at": "2026-12-03T11:01:30.367Z",
+    "last_fetched_at": "2026-12-04T13:28:46.695Z",
     "updated_by": null,
-    "updated_at": "2026-12-03T11:01:30.367Z",
+    "updated_at": "2026-12-04T13:28:46.695Z",
     "unverified_daily_limit_usdt": 100,
     "verified_daily_limit_usdt": 1000
   },
@@ -153,7 +153,21 @@
   "orders": [],
   "order_status_history": [],
   "financial_ledger": [],
-  "notifications": [],
+  "notifications": [
+    {
+      "user_id": "00000000-0000-4000-8000-000000000001",
+      "order_id": null,
+      "type": "admin_alerts",
+      "title": "رسالة دعم مباشر جديدة من أحمد",
+      "body": "اختبار خصوصية",
+      "action_url": "/admin?tab=support",
+      "push_status": "no_subscription",
+      "id": "4ec4e30e-a89e-42b4-b3ab-f38d30a1ba33",
+      "is_read": false,
+      "read_at": null,
+      "created_at": "2026-12-04T13:12:10.504Z"
+    }
+  ],
   "notification_templates": [
     {
       "id": "a7ede5e2-c4c9-42c8-9792-ee1b616868f6",
@@ -595,19 +609,59 @@
         "osCounts": {
           "android": 1
         }
+      },
+      "2026-12-04": {
+        "date": "2026-12-04",
+        "visits": 0,
+        "pageViews": 0,
+        "pwaVisits": 0,
+        "pwaInstalls": 0,
+        "uniqueVisitorIds": [
+          "v_9a9c1f3033ac4f5ea37f0238fc17dfcc"
+        ],
+        "hourlyVisits": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sources": {},
+        "pages": {},
+        "devices": {},
+        "osCounts": {}
       }
     },
     "activeSessions": {
-      "s_b61b38b2d9b2406881d72ab0226eb0bf": {
-        "sessionId": "s_b61b38b2d9b2406881d72ab0226eb0bf",
+      "s_ace2977901ee4e2da3564c7c3fb5e8d8": {
+        "sessionId": "s_ace2977901ee4e2da3564c7c3fb5e8d8",
         "visitorId": "v_9a9c1f3033ac4f5ea37f0238fc17dfcc",
         "currentPath": "/",
         "source": "google",
         "deviceType": "mobile",
         "os": "android",
         "isPwa": true,
-        "lastSeenAt": "2026-12-03T10:57:52.989Z",
-        "startedAt": "2026-12-03T10:54:55.129Z"
+        "lastSeenAt": "2026-12-04T13:28:45.995Z",
+        "startedAt": "2026-12-04T13:28:45.995Z"
       }
     },
     "recentEvents": [
@@ -623,6 +677,6 @@
         "createdAt": "2026-12-03T08:39:43.413Z"
       }
     ],
-    "updatedAt": "2026-12-03T10:57:52.995Z"
+    "updatedAt": "2026-12-04T13:05:34.922Z"
   }
 }

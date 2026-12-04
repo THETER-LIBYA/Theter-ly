@@ -19,7 +19,10 @@ export default async function LoginPage({
 }) {
   const user = await getSessionUser();
   const params = await searchParams;
-  const nextPath = params.next && params.next.startsWith('/') ? params.next : '/';
+  const nextPath =
+    params.next && params.next.startsWith('/') && !params.next.startsWith('//')
+      ? params.next
+      : '/';
   if (user) {
     redirect(nextPath);
   }

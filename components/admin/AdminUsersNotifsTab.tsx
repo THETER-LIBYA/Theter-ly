@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  CheckCircle2,
   Eye,
   Loader2,
+  Lock,
   MapPin,
   MessageSquare,
   Search,
@@ -15,8 +17,9 @@ import {
   UserCheck,
   Wallet,
 } from 'lucide-react';
-import { formatTripoliDateTime } from '@/lib/format';
+import { formatTripoliDateParts, formatTripoliDateTime } from '@/lib/format';
 import type {
+  AdminSupportChatThread,
   AppNotification,
   KycStatus,
   NotificationTemplate,
@@ -698,112 +701,435 @@ function TemplateRow({
 }
 
 export function AdminSupportMessagesTab({
-  messages,
+  threads,
   onReload,
+  onRefreshThreads,
 }: {
-  messages: SupportMessage[];
+  threads: AdminSupportChatThread[];
   onReload: () => void;
+  onRefreshThreads?: () => Promise<void>;
 }) {
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'resolved'>('all');
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
-  const updateTicket = async (
-    msgItem: SupportMessage,
-    status: SupportMessage['status']
-  ) => {
+  const sortedThreads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...threads]
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .filter((t) => {
+        if (statusFilter === 'active' && t.status === 'resolved') return false;
+        if (statusFilter === 'resolved' && t.status !== 'resolved') return false;
+        if (!q) return true;
+        return (
+          t.name.toLowerCase().includes(q) ||
+          t.phone.toLowerCase().includes(q) ||
+          t.last_message.toLowerCase().includes(q) ||
+          t.subject.toLowerCase().includes(q)
+        );
+      });
+  }, [threads, search, statusFilter]);
+
+  const activeThread = useMemo(() => {
+    if (selectedId) {
+      const found = threads.find((t) => t.id === selectedId);
+      if (found) return found;
+    }
+    return sortedThreads[0] || null;
+  }, [selectedId, threads, sortedThreads]);
+
+  const activeTurnsLen = activeThread?.turns?.length ?? 0;
+  useEffect(() => {
+    if (!activeThread) return;
+    const t = window.setTimeout(() => {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [activeThread?.id, activeTurnsLen, activeThread]);
+
+  const handleSelectThread = async (thread: AdminSupportChatThread) => {
+    setSelectedId(thread.id);
     setFeedback('');
-    const replyNote = notes[msgItem.id] ?? msgItem.admin_reply_note ?? '';
-    const res = await fetch('/api/admin/support-messages', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: msgItem.id,
-        status,
-        admin_reply_note: replyNote,
-      }),
-    });
-    if (res.ok) {
-      setFeedback('تم تحديث حالة رسالة الدعم بنجاح.');
-      onReload();
+    setError('');
+    if (thread.unread_by_admin > 0) {
+      try {
+        await fetch('/api/admin/support-messages', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: thread.id, markRead: true }),
+        });
+        if (onRefreshThreads) {
+          await onRefreshThreads();
+        } else {
+          onReload();
+        }
+      } catch {
+        // Non-critical read receipt update
+      }
     }
   };
 
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeThread || sending) return;
+    const clean = replyDraft.trim();
+    if (!clean) return;
+
+    setSending(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await fetch('/api/admin/support-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: activeThread.id,
+          reply: clean,
+          status: 'in_progress',
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error || 'تعذر إرسال الرد');
+        return;
+      }
+      setReplyDraft('');
+      if (onRefreshThreads) {
+        await onRefreshThreads();
+      } else {
+        onReload();
+      }
+    } catch {
+      setError('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleStatusChange = async (
+    threadId: string,
+    status: SupportMessage['status']
+  ) => {
+    setUpdatingStatus(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await fetch('/api/admin/support-messages', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: threadId, status, markRead: true }),
+      });
+      if (res.ok) {
+        setFeedback(
+          status === 'resolved'
+            ? 'تم إغلاق المحادثة.'
+            : status === 'in_progress'
+              ? 'تم تحويل الحالة إلى قيد المتابعة.'
+              : 'تم إعادة فتح المحادثة.'
+        );
+        if (onRefreshThreads) {
+          await onRefreshThreads();
+        } else {
+          onReload();
+        }
+      }
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const totalUnread = threads.reduce((acc, t) => acc + (t.unread_by_admin || 0), 0);
+
   return (
-    <div className="tl-glass-card rounded-2xl p-5 space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-[#10F5A6]" />
-          <span>رسائل الدعم الفني والتواصل ({messages.length})</span>
-        </h2>
+    <div className="tl-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-[#10F5A6]" />
+            <span>محادثات الدعم الفني الخاصة ({threads.length})</span>
+            {totalUnread > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[11px] text-rose-200 font-bold tabular-nums">
+                {totalUnread} غير مقروءة
+              </span>
+            )}
+          </h2>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            كل محادثة خاصة بصاحبها فقط ولا تظهر للعامة — يمكنك الرد الفوري هنا وتصل للعميل داخل فقاعة المحادثة.
+          </p>
+        </div>
+        {feedback && <p className="text-xs text-[#10F5A6] font-bold">{feedback}</p>}
       </div>
 
-      {feedback && <p className="text-xs text-[#10F5A6] font-bold">{feedback}</p>}
-
-      {messages.length === 0 ? (
-        <p className="text-xs text-slate-400 text-center py-8">
-          لا توجد رسائل دعم فني مرسلة من صفحة اتصل بنا حتى الآن.
+      {threads.length === 0 ? (
+        <p className="text-xs text-slate-400 text-center py-10">
+          لا توجد محادثات أو رسائل دعم فني حتى الآن.
         </p>
       ) : (
-        <div className="space-y-3">
-          {messages.map((m) => (
-            <div key={m.id} className="rounded-2xl bg-[#071124] border border-white/10 p-4 text-xs space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-bold text-white">{m.subject}</span>
-                  <span className="text-slate-400 mx-2">·</span>
-                  <span className="text-sky-300">{m.name}</span>
-                  <span className="text-slate-400 mx-2">·</span>
-                  <span dir="ltr" className="font-mono text-slate-300">{m.phone}</span>
-                </div>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full font-bold ${
-                    m.status === 'resolved'
-                      ? 'bg-emerald-500/20 text-[#10F5A6]'
-                      : m.status === 'in_progress'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'bg-sky-500/20 text-sky-300'
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Conversations List */}
+          <div className="lg:col-span-4 rounded-2xl bg-[#071124] border border-white/10 p-3 flex flex-col gap-3 max-h-[560px]">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="بحث بالاسم أو الهاتف..."
+                className="w-full rounded-xl bg-[#0B1730] border border-white/10 pr-8 pl-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#10F5A6]"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              {(
+                [
+                  { id: 'all', label: 'الكل' },
+                  { id: 'active', label: 'نشطة' },
+                  { id: 'resolved', label: 'مغلقة' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`py-1.5 rounded-xl font-bold transition ${
+                    statusFilter === f.id
+                      ? 'bg-[#10F5A6] text-slate-950'
+                      : 'bg-[#0B1730] text-slate-300 hover:text-white'
                   }`}
                 >
-                  {m.status === 'resolved'
-                    ? 'تمت المعالجة'
-                    : m.status === 'in_progress'
-                      ? 'قيد المتابعة'
-                      : 'جديدة'}
-                </span>
-              </div>
-
-              <p className="text-slate-200 leading-relaxed bg-[#0B1730] rounded-xl p-3 border border-white/5">
-                {m.message}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={notes[m.id] ?? m.admin_reply_note ?? ''}
-                  onChange={(e) => setNotes((prev) => ({ ...prev, [m.id]: e.target.value }))}
-                  placeholder="ملاحظة المتابعة الإدارية..."
-                  className="flex-1 min-w-[200px] rounded-xl bg-[#0B1730] border border-white/10 px-3 py-2 text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => updateTicket(m, 'in_progress')}
-                  className="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 font-bold"
-                >
-                  قيد المتابعة
+                  {f.label}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => updateTicket(m, 'resolved')}
-                  className="px-3 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold"
-                >
-                  إغلاق التذكرة
-                </button>
-              </div>
-              <div className="text-[10px] text-slate-500 tabular-nums">
-                {formatTripoliDateTime(m.created_at)}
-              </div>
+              ))}
             </div>
-          ))}
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+              {sortedThreads.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">لا توجد نتائج مطابقة.</p>
+              ) : (
+                sortedThreads.map((t) => {
+                  const isActive = activeThread?.id === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => void handleSelectThread(t)}
+                      className={`w-full text-right rounded-2xl p-3 border transition flex flex-col gap-1.5 ${
+                        isActive
+                          ? 'bg-[#0D2144] border-[#10F5A6]/50 shadow-md'
+                          : 'bg-[#0B1730]/80 border-white/5 hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-extrabold text-white truncate">
+                            {t.name}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                              t.is_registered
+                                ? 'bg-emerald-500/15 text-[#10F5A6]'
+                                : 'bg-sky-500/15 text-sky-300'
+                            }`}
+                          >
+                            {t.is_registered ? 'عميل' : 'زائر'}
+                          </span>
+                        </div>
+                        {t.unread_by_admin > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums shrink-0">
+                            {t.unread_by_admin}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-slate-300 line-clamp-1">{t.last_message}</p>
+
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+                        <span dir="ltr" className="font-mono">
+                          {t.phone}
+                        </span>
+                        <span
+                          className={
+                            t.status === 'resolved'
+                              ? 'text-emerald-300'
+                              : t.status === 'in_progress'
+                                ? 'text-amber-300'
+                                : 'text-sky-300'
+                          }
+                        >
+                          {t.status === 'resolved'
+                            ? 'مغلقة'
+                            : t.status === 'in_progress'
+                              ? 'قيد المتابعة'
+                              : 'جديدة'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Active Conversation Pane */}
+          <div className="lg:col-span-8 rounded-2xl bg-[#071124] border border-white/10 flex flex-col h-[560px] overflow-hidden">
+            {!activeThread ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                اختر محادثة من القائمة لعرض الرسائل والرد عليها.
+              </div>
+            ) : (
+              <>
+                {/* Thread Header */}
+                <div className="px-4 py-3 bg-[#0B1730] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-extrabold text-white truncate">
+                        {activeThread.name}
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          activeThread.is_registered
+                            ? 'bg-emerald-500/15 text-[#10F5A6]'
+                            : 'bg-sky-500/15 text-sky-300'
+                        }`}
+                      >
+                        {activeThread.is_registered ? 'حساب مسجل' : 'زائر'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                        <Lock className="w-3 h-3 text-[#10F5A6]" />
+                        <span>خاصة</span>
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span dir="ltr" className="font-mono text-slate-300">
+                        {activeThread.phone}
+                      </span>
+                      <span>·</span>
+                      <span className="tabular-nums">
+                        {formatTripoliDateTime(activeThread.updated_at)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    {activeThread.status !== 'in_progress' && (
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() => void handleStatusChange(activeThread.id, 'in_progress')}
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 font-bold hover:bg-amber-500/25 transition"
+                      >
+                        قيد المتابعة
+                      </button>
+                    )}
+                    {activeThread.status !== 'resolved' ? (
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() => void handleStatusChange(activeThread.id, 'resolved')}
+                        className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 text-[#10F5A6] font-bold inline-flex items-center gap-1 hover:bg-emerald-500/25 transition"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>إغلاق المحادثة</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() => void handleStatusChange(activeThread.id, 'open')}
+                        className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-300 font-bold hover:bg-sky-500/25 transition"
+                      >
+                        إعادة الفتح
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Chat Bubbles */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#050C1B]/75">
+                  {activeThread.turns.map((turn) => {
+                    const isCustomer = turn.sender === 'user';
+                    return (
+                      <div
+                        key={turn.id}
+                        className={`flex flex-col ${isCustomer ? 'items-start' : 'items-end'}`}
+                      >
+                        <div
+                          className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                            isCustomer
+                              ? 'rounded-tr-sm bg-[#0E2042] border border-white/10 text-slate-100'
+                              : turn.sender === 'welcome'
+                                ? 'rounded-tl-sm bg-sky-500/10 border border-sky-400/25 text-sky-100'
+                                : 'rounded-tl-sm bg-emerald-500/15 border border-[#10F5A6]/35 text-emerald-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3 text-[10px] mb-1">
+                            <span
+                              className={`font-bold ${
+                                isCustomer
+                                  ? 'text-sky-300'
+                                  : turn.sender === 'welcome'
+                                    ? 'text-sky-300'
+                                    : 'text-[#10F5A6]'
+                              }`}
+                            >
+                              {turn.sender_name}
+                              {turn.sender === 'welcome' ? ' (ترحيب تلقائي)' : ''}
+                            </span>
+                            <span className="text-slate-400 tabular-nums">
+                              {formatTripoliDateParts(turn.created_at).timeStr}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words">{turn.text}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={chatBottomRef} />
+                </div>
+
+                {/* Admin Reply Composer */}
+                <form
+                  onSubmit={handleSendReply}
+                  className="p-3 bg-[#0B1730] border-t border-white/10 space-y-2 shrink-0"
+                >
+                  {error && <p className="text-xs text-rose-300 font-semibold">{error}</p>}
+                  <div className="flex items-end gap-2">
+                    <textarea
+                      rows={2}
+                      value={replyDraft}
+                      onChange={(e) => setReplyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSendReply(e);
+                        }
+                      }}
+                      placeholder={`اكتب ردك الخاص إلى ${activeThread.name}...`}
+                      className="flex-1 resize-none rounded-xl bg-[#071124] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#10F5A6]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sending || !replyDraft.trim()}
+                      className="px-4 py-3 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 hover:bg-emerald-400 disabled:opacity-50 transition shrink-0"
+                    >
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>إرسال</span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

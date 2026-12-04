@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ChevronLeft, Home } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { JsonLd } from '@/components/JsonLd';
-import { requireOnboardedUser } from '@/lib/auth';
+import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getOfficialSiteUrl } from '@/lib/seo';
 
@@ -19,12 +19,12 @@ export async function PublicInfoPage({
   extraContent,
   faqItems,
 }: PublicInfoPageProps) {
-  const user = await requireOnboardedUser();
+  const user = await getSessionUser();
   const baseUrl = getOfficialSiteUrl();
   const [siteContent, seo, notifs] = await Promise.all([
     db.getSiteContent(),
     db.getSeoSetting(slug),
-    db.listUserNotifications(user.id, 50),
+    user ? db.listUserNotifications(user.id, 50) : Promise.resolve([]),
   ]);
 
   const unread = notifs.filter((n) => !n.is_read).length;
@@ -64,12 +64,20 @@ export async function PublicInfoPage({
         };
 
   return (
-    <AppShell siteContent={siteContent} user={user} unreadNotifications={unread}>
+    <AppShell
+      siteContent={siteContent}
+      user={user}
+      unreadNotifications={unread}
+      allowGuestNav={!user}
+    >
       <JsonLd data={[breadcrumbSchema, pageSchema]} />
 
       <div className="max-w-3xl mx-auto space-y-4">
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-400">
-          <Link href="/" className="hover:text-white inline-flex items-center gap-1">
+          <Link
+            href={!user ? '/?guest=1' : '/'}
+            className="hover:text-white inline-flex items-center gap-1"
+          >
             <Home className="w-3.5 h-3.5" />
             <span>الرئيسية</span>
           </Link>

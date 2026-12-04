@@ -11,12 +11,39 @@ import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/brow
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
   Fingerprint,
   KeyRound,
   Lock,
   Phone,
   ShieldCheck,
 } from 'lucide-react';
+
+function getNextPathPrompt(nextPath: string): string | null {
+  if (!nextPath || nextPath === '/') return null;
+  if (nextPath.startsWith('/buy')) {
+    return 'لإتمام عملية شراء USDT، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
+  }
+  if (nextPath.startsWith('/sell')) {
+    return 'لإتمام عملية بيع USDT، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
+  }
+  if (nextPath.startsWith('/wallet')) {
+    return 'للوصول إلى محفظتك وشحن الرصيد، يرجى تسجيل الدخول برقم الهاتف أولاً.';
+  }
+  if (nextPath.startsWith('/orders')) {
+    return 'لعرض سجل عملياتك ومتابعة طلباتك، يرجى تسجيل الدخول أولاً.';
+  }
+  if (nextPath.startsWith('/stats')) {
+    return 'لعرض إحصائيات حسابك الشخصي، يرجى تسجيل الدخول أولاً.';
+  }
+  if (nextPath.startsWith('/account')) {
+    return 'للوصول إلى ملفك الشخصي وإعدادات التوثيق، يرجى تسجيل الدخول أولاً.';
+  }
+  if (nextPath.startsWith('/notifications')) {
+    return 'لعرض إشعارات حسابك، يرجى تسجيل الدخول أولاً.';
+  }
+  return 'للمتابعة واستخدام هذه الميزة، يرجى تسجيل الدخول برقم هاتفك أولاً.';
+}
 
 export function LoginClient({
   nextPath,
@@ -33,10 +60,15 @@ export function LoginClient({
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
+  const [guestLoading, setGuestLoading] = useState(false);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [previewCode, setPreviewCode] = useState<string | null>(null);
+
+  const safeNextPath =
+    nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
+  const redirectNotice = getNextPathPrompt(safeNextPath);
 
   useEffect(() => {
     let mounted = true;
@@ -55,6 +87,25 @@ export function LoginClient({
       mounted = false;
     };
   }, []);
+
+  const clearGuestCookie = () => {
+    try {
+      document.cookie = 'tl_guest=; path=/; max-age=0; SameSite=Lax';
+    } catch {
+      // Ignore cookie errors
+    }
+  };
+
+  const handleEnterAsGuest = () => {
+    setGuestLoading(true);
+    try {
+      document.cookie = 'tl_guest=1; path=/; SameSite=Lax';
+    } catch {
+      // Fallback to query param below
+    }
+    router.push('/?guest=1');
+    router.refresh();
+  };
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,8 +160,11 @@ export function LoginClient({
         setError(data.error || 'رمز التحقق غير صحيح');
         return;
       }
-      if (nextPath && nextPath !== '/') {
-        router.push(nextPath);
+      clearGuestCookie();
+      if (safeNextPath !== '/') {
+        router.push(safeNextPath);
+      } else {
+        router.push('/');
       }
       router.refresh();
     } catch {
@@ -153,8 +207,11 @@ export function LoginClient({
         return;
       }
 
-      if (nextPath && nextPath !== '/') {
-        router.push(nextPath);
+      clearGuestCookie();
+      if (safeNextPath !== '/') {
+        router.push(safeNextPath);
+      } else {
+        router.push('/');
       }
       router.refresh();
     } catch (err) {
@@ -177,12 +234,18 @@ export function LoginClient({
             <ShieldCheck className="w-8 h-8" />
           </div>
           <h1 className="text-xl font-extrabold text-white">
-            {isHomeGate ? `أهلاً بك في ${appName}` : `تسجيل الدخول — ${appName}`}
+            {isHomeGate && !redirectNotice ? `أهلاً بك في ${appName}` : `تسجيل الدخول — ${appName}`}
           </h1>
           <p className="text-xs text-slate-300 leading-relaxed">
             منصتك المباشرة لشراء وبيع عملة USDT مقابل الدينار عبر التحويلات المصرفية وشبكتي BNB (BEP20) وTRON (TRC20) بإشراف فوري وموثوق.
           </p>
         </div>
+
+        {redirectNotice && (
+          <div className="rounded-2xl bg-sky-500/15 border border-sky-400/35 px-4 py-3 text-xs text-sky-100 font-semibold leading-relaxed text-center">
+            {redirectNotice}
+          </div>
+        )}
 
         {error && (
           <div className="rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 text-xs text-rose-200 font-medium">
@@ -205,7 +268,7 @@ export function LoginClient({
         )}
 
         {step === 'phone' ? (
-          <form onSubmit={handleSendOtp} className="space-y-4">
+          <form onSubmit={handleSendOtp} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-slate-200 mb-1.5">
                 رقم الهاتف *
@@ -226,7 +289,7 @@ export function LoginClient({
 
             <button
               type="submit"
-              disabled={loading || biometricLoading}
+              disabled={loading || biometricLoading || guestLoading}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0CD494] to-[#059669] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 hover:brightness-105 disabled:opacity-60 transition shadow-lg"
             >
               <span>{loading ? 'جاري الإرسال...' : 'دخول / تسجيل حساب'}</span>
@@ -237,7 +300,7 @@ export function LoginClient({
               <button
                 type="button"
                 onClick={handleBiometricLogin}
-                disabled={loading || biometricLoading}
+                disabled={loading || biometricLoading || guestLoading}
                 className="w-full py-3 rounded-xl bg-[#071124] border border-[#10F5A6]/35 text-[#10F5A6] font-bold text-xs flex items-center justify-center gap-2 hover:bg-emerald-500/10 disabled:opacity-60 transition"
               >
                 <Fingerprint className="w-4 h-4" />
@@ -248,6 +311,28 @@ export function LoginClient({
                 </span>
               </button>
             )}
+
+            <div className="relative flex items-center gap-3 pt-1">
+              <div className="h-px flex-1 bg-white/10" />
+              <span className="text-[11px] text-slate-400">أو</span>
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleEnterAsGuest}
+              disabled={loading || biometricLoading || guestLoading}
+              className="w-full py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-100 font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-60 transition"
+            >
+              <Eye className="w-4 h-4 text-sky-300" />
+              <span>
+                {guestLoading
+                  ? 'جاري فتح وضع الزائر...'
+                  : redirectNotice
+                    ? 'العودة للتصفح كزائر'
+                    : 'الدخول كزائر (استكشاف الأسعار والمنصة)'}
+              </span>
+            </button>
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">

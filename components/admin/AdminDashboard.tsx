@@ -37,6 +37,7 @@ import {
   type AdminAnalyticsResponse,
   type AdminAuditLog,
   type AdminPermission,
+  type AdminSupportChatThread,
   type AnalyticsRange,
   type AppNotification,
   type EnrichedWalletTopupRequest,
@@ -141,6 +142,7 @@ export function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [supportMessages, setSupportMessages] = useState<SupportMessage[]>([]);
+  const [supportThreads, setSupportThreads] = useState<AdminSupportChatThread[]>([]);
   const [staffList, setStaffList] = useState<StaffAccountSummary[]>([]);
   const [rolesList, setRolesList] = useState<RoleSummary[]>([]);
   const [adminPushNote, setAdminPushNote] = useState('');
@@ -285,7 +287,12 @@ export function AdminDashboard() {
         tasks.push(
           fetch('/api/admin/support-messages', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) {
-              setSupportMessages(((await res.json()) as { messages: SupportMessage[] }).messages || []);
+              const sm = (await res.json()) as {
+                messages: SupportMessage[];
+                threads?: AdminSupportChatThread[];
+              };
+              setSupportMessages(sm.messages || []);
+              setSupportThreads(sm.threads || []);
             }
           })
         );
@@ -382,6 +389,31 @@ export function AdminDashboard() {
       setLoadingData(false);
     }
   }, []);
+
+  const refreshSupportThreadsOnly = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/support-messages', { cache: 'no-store' });
+      if (!res.ok) return;
+      const sm = (await res.json()) as {
+        messages: SupportMessage[];
+        threads?: AdminSupportChatThread[];
+      };
+      setSupportMessages(sm.messages || []);
+      setSupportThreads(sm.threads || []);
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!actor || activeTab !== 'support' || !actor.permissions.includes('support')) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshSupportThreadsOnly();
+      }
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [actor, activeTab, refreshSupportThreadsOnly]);
 
   const refreshAlertsOnly = useCallback(async (triggerToastOnNew = true) => {
     try {
@@ -756,7 +788,10 @@ export function AdminDashboard() {
     ? walletTopups.filter((t) => ['pending_review', 'under_review', 'needs_edit'].includes(t.status)).length
     : walletStats.pendingTopupsCount || overview?.kpis.pendingTopupsCount || 0;
 
-  const openSupportBadge = supportMessages.filter((m) => m.status !== 'resolved').length;
+  const openSupportBadge =
+    supportThreads.length > 0
+      ? supportThreads.filter((t) => t.status !== 'resolved' || t.unread_by_admin > 0).length
+      : supportMessages.filter((m) => m.status !== 'resolved').length;
 
   const allTabs: Array<{
     id: AdminTab;
@@ -1394,7 +1429,11 @@ export function AdminDashboard() {
           )}
 
           {activeTab === 'support' && actor.permissions.includes('support') && (
-            <AdminSupportMessagesTab messages={supportMessages} onReload={reloadCurrentActorData} />
+            <AdminSupportMessagesTab
+              threads={supportThreads}
+              onReload={reloadCurrentActorData}
+              onRefreshThreads={refreshSupportThreadsOnly}
+            />
           )}
 
           {activeTab === 'notifications' && actor.permissions.includes('notifications') && (

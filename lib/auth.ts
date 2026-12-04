@@ -72,9 +72,15 @@ export async function getSessionUser(req?: NextRequest): Promise<User | null> {
   return ctx?.user || null;
 }
 
-export async function requireOnboardedUser(): Promise<User> {
+export async function requireOnboardedUser(nextPath?: string): Promise<User> {
   const user = await getSessionUser();
-  if (!user || !user.terms_accepted_at || !user.onboarding_completed) {
+  if (!user) {
+    if (nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//')) {
+      redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+    }
+    redirect('/login');
+  }
+  if (!user.terms_accepted_at || !user.onboarding_completed) {
     redirect('/');
   }
   return user;

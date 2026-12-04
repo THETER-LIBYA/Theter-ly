@@ -41,10 +41,14 @@ import {
   UserSession,
   WebAuthnChallenge,
   type AdminAnalyticsResponse,
+  type AdminSupportChatThread,
   type AnalyticsDeviceType,
   type AnalyticsOsType,
   type AnalyticsRange,
+  type PublicSupportChatThread,
   type SiteAnalyticsStore,
+  type SupportChatMeta,
+  type SupportChatTurn,
   type TrafficSourceKey,
   type WalletBalanceRecord,
   type WalletControlSettings,
@@ -54,6 +58,14 @@ import {
   type WalletTopupStatus,
   type WalletTransaction,
 } from './types';
+import {
+  buildWelcomeGreetingText,
+  parseSupportChatMeta,
+  safeOwnerMatch,
+  serializeSupportChatMeta,
+  toAdminSupportThread,
+  toPublicSupportThread,
+} from './support-chat';
 import {
   ANALYTICS_DEVICE_LABELS,
   ANALYTICS_OS_LABELS,
@@ -3002,6 +3014,338 @@ export const db = {
     };
     writeLocalStore(store);
     return store.support_messages[idx];
+  },
+
+  async getSupportMessageById(id: string): Promise<SupportMessage | null> {
+    if (isSupabaseConfigured()) {
+      const { data } = await getSupabaseAdmin()!
+        .from('support_messages')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      return (data as SupportMessage) || null;
+    }
+    const store = readLocalStore();
+    return (store.support_messages || []).find((m) => m.id === id) || null;
+  },
+
+  async mutateSupportChat<T>(fn: () => Promise<T> | T): Promise<T> {
+    const g = globalThis as unknown as { __zarnixSupportMutex?: Promise<unknown> };
+    const prev = g.__zarnixSupportMutex || Promise.resolve();
+    let result!: T;
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        result = await fn();
+      });
+    g.__zarnixSupportMutex = run;
+    await run;
+    return result;
+  },
+
+  async getPrivateSupportThreadByOwner(
+    ownerKey: string,
+    markRead = false
+  ): Promise<PublicSupportChatThread | null> {
+    const rows = await this.listSupportMessages(500);
+    for (const row of rows) {
+      const meta = parseSupportChatMeta(row.admin_reply_note);
+      if (meta && safeOwnerMatch(meta.owner_key, ownerKey)) {
+        if (markRead && meta.unread_by_user > 0) {
+          return this.mutateSupportChat(async () => {
+            const freshRow = (await this.getSupportMessageById(row.id)) || row;
+            const freshMeta = parseSupportChatMeta(freshRow.admin_reply_note);
+            if (!freshMeta || !safeOwnerMatch(freshMeta.owner_key, ownerKey)) {
+              return toPublicSupportThread(row, meta);
+            }
+            if (freshMeta.unread_by_user === 0) {
+              return toPublicSupportThread(freshRow, freshMeta);
+            }
+            const nextMeta: SupportChatMeta = {
+              ...freshMeta,
+              unread_by_user: 0,
+            };
+            const updated = await this.updateSupportMessage(freshRow.id, {
+              admin_reply_note: serializeSupportChatMeta(nextMeta),
+            });
+            return toPublicSupportThread(updated || freshRow, nextMeta);
+          });
+        }
+        return toPublicSupportThread(row, meta);
+      }
+    }
+    return null;
+  },
+
+  async appendCustomerSupportChatMessage(input: {
+    ownerKey: string;
+    userId: string | null;
+    isRegistered: boolean;
+    name: string;
+    phone: string;
+    text: string;
+    appName?: string;
+  }): Promise<{ thread: PublicSupportChatThread; isFirstMessage: boolean }> {
+    return this.mutateSupportChat(async () => {
+      const now = new Date().toISOString();
+      const rows = await this.listSupportMessages(500);
+      let existingRow: SupportMessage | null = null;
+      let existingMeta: SupportChatMeta | null = null;
+      for (const row of rows) {
+        const meta = parseSupportChatMeta(row.admin_reply_note);
+        if (meta && safeOwnerMatch(meta.owner_key, input.ownerKey)) {
+          existingRow = row;
+          existingMeta = meta;
+          break;
+        }
+      }
+
+      const clippedText = input.text.trim().slice(0, 1500);
+      const userTurn: SupportChatTurn = {
+        id: crypto.randomUUID(),
+        sender: 'user',
+        sender_name: input.name,
+        text: clippedText,
+        created_at: now,
+      };
+
+      if (!existingRow || !existingMeta) {
+        const welcomeTime = new Date(Date.now() + 1).toISOString();
+        const welcomeTurn: SupportChatTurn = {
+          id: crypto.randomUUID(),
+          sender: 'welcome',
+          sender_name: `فريق دعم ${input.appName || 'ZarnixPay'}`,
+          text: buildWelcomeGreetingText(input.name, false, input.appName || 'ZarnixPay'),
+          created_at: welcomeTime,
+        };
+        const meta: SupportChatMeta = {
+          __chat_v1: true,
+          owner_key: input.ownerKey,
+          user_id: input.userId,
+          is_registered: input.isRegistered,
+          unread_by_admin: 1,
+          unread_by_user: 0,
+          turns: [userTurn, welcomeTurn],
+        };
+        const rowId = crypto.randomUUID();
+        const record: SupportMessage = {
+          id: rowId,
+          name: input.name,
+          phone: input.phone,
+          subject: 'محادثة دعم مباشر',
+          message: clippedText.slice(0, 500),
+          status: 'open',
+          admin_reply_note: serializeSupportChatMeta(meta),
+          created_at: now,
+          updated_at: now,
+        };
+        if (isSupabaseConfigured()) {
+          const { data, error } = await getSupabaseAdmin()!
+            .from('support_messages')
+            .insert(record)
+            .select()
+            .single();
+          if (error) throw new Error(error.message);
+          return {
+            thread: toPublicSupportThread(data as SupportMessage, meta),
+            isFirstMessage: true,
+          };
+        }
+        const store = readLocalStore();
+        if (!store.support_messages) store.support_messages = [];
+        store.support_messages.push(record);
+        writeLocalStore(store);
+        return {
+          thread: toPublicSupportThread(record, meta),
+          isFirstMessage: true,
+        };
+      }
+
+      const wasResolved = existingRow.status === 'resolved';
+      const nextTurns: SupportChatTurn[] = [...existingMeta.turns, userTurn];
+      if (wasResolved) {
+        nextTurns.push({
+          id: crypto.randomUUID(),
+          sender: 'welcome',
+          sender_name: `فريق دعم ${input.appName || 'ZarnixPay'}`,
+          text: buildWelcomeGreetingText(
+            existingRow.name || input.name,
+            true,
+            input.appName || 'ZarnixPay'
+          ),
+          created_at: new Date(Date.now() + 1).toISOString(),
+        });
+      }
+
+      const nextMeta: SupportChatMeta = {
+        ...existingMeta,
+        user_id: existingMeta.user_id || input.userId,
+        is_registered: existingMeta.is_registered || input.isRegistered,
+        unread_by_admin: existingMeta.unread_by_admin + 1,
+        unread_by_user: 0,
+        turns: nextTurns.slice(-150),
+      };
+
+      const nextStatus: SupportMessage['status'] = wasResolved ? 'open' : existingRow.status;
+      if (isSupabaseConfigured()) {
+        const { data, error } = await getSupabaseAdmin()!
+          .from('support_messages')
+          .update({
+            message: clippedText.slice(0, 500),
+            status: nextStatus,
+            admin_reply_note: serializeSupportChatMeta(nextMeta),
+            updated_at: now,
+          })
+          .eq('id', existingRow.id)
+          .select()
+          .single();
+        if (error) throw new Error(error.message);
+        return {
+          thread: toPublicSupportThread(data as SupportMessage, nextMeta),
+          isFirstMessage: false,
+        };
+      }
+      const store = readLocalStore();
+      if (!store.support_messages) store.support_messages = [];
+      const idx = store.support_messages.findIndex((m) => m.id === existingRow.id);
+      if (idx >= 0) {
+        store.support_messages[idx] = {
+          ...store.support_messages[idx],
+          message: clippedText.slice(0, 500),
+          status: nextStatus,
+          admin_reply_note: serializeSupportChatMeta(nextMeta),
+          updated_at: now,
+        };
+        writeLocalStore(store);
+        return {
+          thread: toPublicSupportThread(store.support_messages[idx], nextMeta),
+          isFirstMessage: false,
+        };
+      }
+      return {
+        thread: toPublicSupportThread(existingRow, nextMeta),
+        isFirstMessage: false,
+      };
+    });
+  },
+
+  async appendAdminSupportChatReply(input: {
+    id: string;
+    adminName: string;
+    reply: string;
+    status?: SupportMessage['status'];
+  }): Promise<{
+    row: SupportMessage;
+    thread: AdminSupportChatThread;
+    userId: string | null;
+  } | null> {
+    return this.mutateSupportChat(async () => {
+      const existing = await this.getSupportMessageById(input.id);
+      if (!existing) return null;
+
+      const now = new Date().toISOString();
+      const existingMeta = parseSupportChatMeta(existing.admin_reply_note);
+      const replyTurn: SupportChatTurn = {
+        id: crypto.randomUUID(),
+        sender: 'admin',
+        sender_name: input.adminName.trim() || 'الدعم الفني',
+        text: input.reply.trim().slice(0, 2000),
+        created_at: now,
+      };
+
+      let nextMeta: SupportChatMeta;
+      if (existingMeta) {
+        nextMeta = {
+          ...existingMeta,
+          unread_by_admin: 0,
+          unread_by_user: existingMeta.unread_by_user + 1,
+          turns: [...existingMeta.turns, replyTurn].slice(-150),
+        };
+      } else {
+        const legacyTurns: SupportChatTurn[] = [
+          {
+            id: `${existing.id}:init`,
+            sender: 'user',
+            sender_name: existing.name,
+            text: existing.message,
+            created_at: existing.created_at,
+          },
+        ];
+        if (existing.admin_reply_note && existing.admin_reply_note.trim()) {
+          legacyTurns.push({
+            id: `${existing.id}:legacy-note`,
+            sender: 'admin',
+            sender_name: 'الدعم الفني',
+            text: existing.admin_reply_note.trim(),
+            created_at: existing.updated_at,
+          });
+        }
+        legacyTurns.push(replyTurn);
+        nextMeta = {
+          __chat_v1: true,
+          owner_key: `legacy:${existing.id}`,
+          user_id: null,
+          is_registered: false,
+          unread_by_admin: 0,
+          unread_by_user: 1,
+          turns: legacyTurns,
+        };
+      }
+
+      const nextStatus: SupportMessage['status'] =
+        input.status || (existing.status === 'resolved' ? 'resolved' : 'in_progress');
+      const updated = await this.updateSupportMessage(existing.id, {
+        status: nextStatus,
+        admin_reply_note: serializeSupportChatMeta(nextMeta),
+      });
+      const finalRow = updated || {
+        ...existing,
+        status: nextStatus,
+        admin_reply_note: serializeSupportChatMeta(nextMeta),
+        updated_at: now,
+      };
+      return {
+        row: finalRow,
+        thread: toAdminSupportThread(finalRow),
+        userId: nextMeta.user_id,
+      };
+    });
+  },
+
+  async updateAdminSupportThreadState(input: {
+    id: string;
+    status?: SupportMessage['status'];
+    markRead?: boolean;
+    plainNote?: string;
+  }): Promise<{ row: SupportMessage; thread: AdminSupportChatThread } | null> {
+    return this.mutateSupportChat(async () => {
+      const existing = await this.getSupportMessageById(input.id);
+      if (!existing) return null;
+
+      const meta = parseSupportChatMeta(existing.admin_reply_note);
+      const patch: { status?: SupportMessage['status']; admin_reply_note?: string | null } = {};
+      if (input.status) {
+        patch.status = input.status;
+      }
+      if (meta) {
+        if (input.markRead && meta.unread_by_admin > 0) {
+          patch.admin_reply_note = serializeSupportChatMeta({
+            ...meta,
+            unread_by_admin: 0,
+          });
+        }
+      } else if (typeof input.plainNote === 'string') {
+        patch.admin_reply_note = input.plainNote.trim() || null;
+      }
+
+      if (Object.keys(patch).length === 0) {
+        return { row: existing, thread: toAdminSupportThread(existing) };
+      }
+
+      const updated = await this.updateSupportMessage(existing.id, patch);
+      const finalRow = updated || existing;
+      return { row: finalRow, thread: toAdminSupportThread(finalRow) };
+    });
   },
 
   // --- Custom & Built-in Admin Roles (RBAC) ---

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NotificationsPage() {
-  const user = await requireOnboardedUser();
+  const user = await requireOnboardedUser('/notifications');
   const [siteContent, notifications, preferences] = await Promise.all([
     db.getSiteContent(),
     db.listUserNotifications(user.id, 60),

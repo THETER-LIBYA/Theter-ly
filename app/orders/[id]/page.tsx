@@ -26,8 +26,13 @@ export default async function OrderDetailPage({
     db.getOrderById(id),
   ]);
 
-  if (!admin.authorized && (!user || !user.terms_accepted_at || !user.onboarding_completed)) {
-    redirect('/');
+  if (!admin.authorized) {
+    if (!user) {
+      redirect(`/login?next=${encodeURIComponent(`/orders/${id}`)}`);
+    }
+    if (!user.terms_accepted_at || !user.onboarding_completed) {
+      redirect('/');
+    }
   }
 
   if (!order || (!admin.authorized && order.user_id !== user?.id)) {
