@@ -12,6 +12,14 @@ let cachedWritableDir: string | null = null;
 export function getWritableDataDir(): string {
   if (cachedWritableDir) return cachedWritableDir;
 
+  const overrideDir = process.env.ZARNIX_DATA_DIR?.trim();
+  if (overrideDir) {
+    const resolvedOverride = path.resolve(overrideDir);
+    fs.mkdirSync(resolvedOverride, { recursive: true });
+    cachedWritableDir = resolvedOverride;
+    return cachedWritableDir;
+  }
+
   const localData = path.resolve(process.cwd(), '.data');
   try {
     fs.mkdirSync(localData, { recursive: true });

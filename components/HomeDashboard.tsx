@@ -562,6 +562,31 @@ export function HomeDashboard({
             </div>
           </div>
 
+          {user && (
+            <Link
+              href="/referrals"
+              className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border-[#10F5A6]/25 hover:border-[#10F5A6]/50 transition group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
+                  <Gift className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-white truncate">
+                    برنامج الإحالات والأرباح
+                  </p>
+                  <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                    شارك رابطك واحصل على مكافآت مستمرة عند شراء أصدقائك الموثقين لـ USDT
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-[#10F5A6]/15 border border-[#10F5A6]/35 text-[#10F5A6] text-[11px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1 group-hover:bg-[#10F5A6] group-hover:text-slate-950 transition">
+                <span>دعوة الآن</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+          )}
+
           {/* Latest Operations */}
           <section aria-label="آخر العمليات" className="pt-1">
             <div className="flex items-center justify-between mb-2.5 px-1">
@@ -726,6 +751,16 @@ export function HomeDashboard({
           <div className="tl-glass-card rounded-3xl p-5 space-y-3">
             <h3 className="text-sm font-bold text-white">روابط سريعة ومساعدة</h3>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <Link
+                href="/referrals"
+                className="rounded-xl bg-[#071124] border border-[#10F5A6]/30 px-3 py-2.5 text-[#10F5A6] hover:border-[#10F5A6]/60 transition flex items-center justify-between font-bold col-span-2"
+              >
+                <span className="flex items-center gap-2">
+                  <Gift className="w-4 h-4" />
+                  <span>برنامج الإحالات والربح المستمر</span>
+                </span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </Link>
               <Link
                 href="/notifications"
                 className="rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-emerald-400/40 transition flex items-center justify-between"

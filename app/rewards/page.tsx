@@ -45,12 +45,21 @@ export default async function RewardsPage() {
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#10F5A6]">
                 <Sparkles className="w-4 h-4" />
-                <span>مزايا حصرية للحسابات الموثقة</span>
+                <span>مزايا حصرية للحسابات الموثقة + برنامج الإحالات</span>
               </div>
               <h2 className="text-lg font-extrabold text-white">كلما ارتفع مستوى توثيقك زادت مزاياك</h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                تمنح المنصة عملاءها الموثقين أولوية في المراجعة وحدود طلب أعلى وعروضاً دورية على هوامش الشراء والبيع.
+                تمنح المنصة عملاءها الموثقين أولوية في المراجعة وحدود طلب أعلى ومكافآت مستمرة عند دعوة الأصدقاء الجدد لشراء USDT.
               </p>
+              <div className="pt-1">
+                <Link
+                  href="/referrals"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs hover:brightness-105 transition"
+                >
+                  <Gift className="w-4 h-4" />
+                  <span>فتح لوحة الإحالات والأرباح</span>
+                </Link>
+              </div>
             </div>
             <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-[#10F5A6]/40 flex items-center justify-center text-[#10F5A6] shrink-0">
               <Gift className="w-7 h-7" />

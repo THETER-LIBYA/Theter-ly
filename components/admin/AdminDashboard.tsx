@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Coins,
   Crown,
+  Gift,
   Globe,
   Headphones,
   Home,
@@ -59,6 +60,7 @@ import { AdminContentTab, AdminSeoTab } from './AdminContentSeoTab';
 import { AdminOrdersTab, type EnrichedOrder } from './AdminOrdersTab';
 import { AdminOverviewSection, type AdminOverviewData } from './AdminOverviewSection';
 import { AdminPaymentsWalletsTab, AdminRatesTab } from './AdminRatesPaymentsTab';
+import { AdminReferralsTab, type AdminReferralsDataPayload } from './AdminReferralsTab';
 import { AdminStaffTab, type RoleSummary, type StaffAccountSummary } from './AdminStaffTab';
 import {
   AdminNotificationsTab,
@@ -143,6 +145,7 @@ export function AdminDashboard() {
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [supportMessages, setSupportMessages] = useState<SupportMessage[]>([]);
   const [supportThreads, setSupportThreads] = useState<AdminSupportChatThread[]>([]);
+  const [referralsData, setReferralsData] = useState<AdminReferralsDataPayload | null>(null);
   const [staffList, setStaffList] = useState<StaffAccountSummary[]>([]);
   const [rolesList, setRolesList] = useState<RoleSummary[]>([]);
   const [adminPushNote, setAdminPushNote] = useState('');
@@ -324,6 +327,15 @@ export function AdminDashboard() {
         tasks.push(
           fetch('/api/admin/seo', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) setSeoList(((await res.json()) as { seoList: SeoSetting[] }).seoList || []);
+          })
+        );
+      }
+      if (perms.has('referrals')) {
+        tasks.push(
+          fetch('/api/admin/referrals', { cache: 'no-store' }).then(async (res) => {
+            if (res.ok) {
+              setReferralsData((await res.json()) as AdminReferralsDataPayload);
+            }
           })
         );
       }
@@ -793,6 +805,10 @@ export function AdminDashboard() {
       ? supportThreads.filter((t) => t.status !== 'resolved' || t.unread_by_admin > 0).length
       : supportMessages.filter((m) => m.status !== 'resolved').length;
 
+  const referralsBadge =
+    (referralsData?.campaignStats.pendingRewardsCount || 0) +
+    (referralsData?.campaignStats.suspiciousCount || 0);
+
   const allTabs: Array<{
     id: AdminTab;
     perm?: AdminPermission;
@@ -821,6 +837,7 @@ export function AdminDashboard() {
     { id: 'rates', label: 'إدارة التسعير', icon: Tag },
     { id: 'payments', label: 'الدفع والمحافظ', icon: Wallet },
     { id: 'users', label: 'العملاء والتوثيق', icon: Users },
+    { id: 'referrals', label: 'برنامج الإحالات', icon: Gift, badge: referralsBadge },
     { id: 'support', label: 'رسائل الدعم', icon: Headphones, badge: openSupportBadge },
     { id: 'notifications', label: 'الإشعارات', icon: Bell },
     { id: 'content', label: 'المحتوى والهوية', icon: ImageIcon },
@@ -1426,6 +1443,10 @@ export function AdminDashboard() {
 
           {activeTab === 'users' && actor.permissions.includes('users') && (
             <AdminUsersTab users={users} onReload={reloadCurrentActorData} />
+          )}
+
+          {activeTab === 'referrals' && actor.permissions.includes('referrals') && (
+            <AdminReferralsTab data={referralsData} onReload={reloadCurrentActorData} />
           )}
 
           {activeTab === 'support' && actor.permissions.includes('support') && (

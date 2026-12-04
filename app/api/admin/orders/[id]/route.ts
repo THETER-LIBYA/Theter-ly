@@ -5,6 +5,7 @@ import { dispatchNotification } from '@/lib/push';
 import { getClientIp, sanitizeUrl, verifyOrigin } from '@/lib/security';
 import type { OrderStatus } from '@/lib/types';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
+import { processCompletedBuyOrderForReferral } from '@/lib/referrals';
 
 const STATUS_TEMPLATE_MAP: Partial<Record<OrderStatus, string>> = {
   under_review: 'order_under_review',
@@ -168,6 +169,12 @@ export async function PATCH(
     if (user) {
       await db.updateUser(user.id, {
         total_volume_usdt: Number(user.total_volume_usdt || 0) + Number(order.usdt_amount),
+      });
+    }
+
+    if (updated && updated.type === 'buy') {
+      await processCompletedBuyOrderForReferral(updated).catch((err) => {
+        console.error('Referral order processing failed:', err);
       });
     }
   }

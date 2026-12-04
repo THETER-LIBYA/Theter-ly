@@ -422,6 +422,7 @@ export type AdminPermission =
   | 'rates'
   | 'payments'
   | 'users'
+  | 'referrals'
   | 'support'
   | 'notifications'
   | 'content'
@@ -435,6 +436,7 @@ export const STAFF_ASSIGNABLE_PERMISSIONS: AdminPermission[] = [
   'rates',
   'payments',
   'users',
+  'referrals',
   'support',
   'notifications',
   'content',
@@ -465,23 +467,25 @@ export const STAFF_ROLE_DEFAULT_PERMISSIONS: Record<string, AdminPermission[]> =
     'rates',
     'payments',
     'users',
+    'referrals',
     'support',
     'notifications',
     'content',
     'seo',
     'audit',
   ],
-  finance: ['overview', 'orders', 'rates', 'payments', 'audit'],
+  finance: ['overview', 'orders', 'rates', 'payments', 'referrals', 'audit'],
   support: ['overview', 'orders', 'users', 'support'],
-  moderator: ['overview', 'orders', 'users', 'support', 'audit'],
+  moderator: ['overview', 'orders', 'users', 'referrals', 'support', 'audit'],
   editor: ['overview', 'notifications', 'content', 'seo'],
-  marketing: ['overview', 'notifications', 'content', 'seo'],
+  marketing: ['overview', 'referrals', 'notifications', 'content', 'seo'],
   manager: [
     'overview',
     'orders',
     'rates',
     'payments',
     'users',
+    'referrals',
     'support',
     'notifications',
     'content',
@@ -496,6 +500,7 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminPermission, string> = {
   rates: 'إدارة التسعير والهوامش',
   payments: 'إدارة الحسابات المصرفية والمحافظ',
   users: 'إدارة سجلات العملاء وتوثيق الهوية',
+  referrals: 'إدارة برنامج الإحالات والمكافآت',
   support: 'متابعة وتنفيذ تذاكر الدعم الفني',
   notifications: 'إدارة الإشعارات والقوالب',
   content: 'إدارة المحتوى والهوية البصرية',
@@ -535,6 +540,12 @@ export const ADMIN_PERMISSIONS_DIRECTORY: AdminPermissionDirectoryItem[] = [
     title: 'إدارة سجلات العملاء وتوثيق الهوية',
     category: 'المستخدمون',
     description: 'مراجعة جوازات السفر وشهادات الميلاد، اعتماد التوثيق أو طلب إعادة التوثيق، وتعليق أو تفعيل حسابات العملاء.',
+  },
+  {
+    key: 'referrals',
+    title: 'إدارة برنامج الإحالات والمكافآت',
+    category: 'التسويق والمالية',
+    description: 'ضبط قواعد ومكافآت الإحالات، اعتماد أو رفض المكافآت المعلقة، مراجعة الحالات المشبوهة، وعكس أو تعديل القيود المالية.',
   },
   {
     key: 'support',
@@ -843,7 +854,8 @@ export type WalletTransactionType =
   | 'buy_debit'
   | 'buy_refund'
   | 'admin_credit'
-  | 'admin_debit';
+  | 'admin_debit'
+  | 'referral_transfer';
 
 export interface WalletTransaction {
   id: string;
@@ -880,4 +892,131 @@ export interface WalletStore {
   walletOrderMeta: Record<string, WalletOrderMeta>;
   updatedAt: string;
 }
+
+// --- Referral Program (Viral Profit Engine) ---
+export type ReferralAttributionStatus = 'pending_kyc' | 'qualified' | 'flagged' | 'rejected';
+export type ReferralRewardStatus = 'pending' | 'approved' | 'paid' | 'rejected' | 'reversed';
+export type ReferralLedgerEntryType =
+  | 'pending_reward'
+  | 'approved_reward'
+  | 'paid_reward'
+  | 'reversal'
+  | 'withdrawal_or_wallet_transfer'
+  | 'admin_adjustment';
+
+export interface ReferralSettings {
+  id: string;
+  is_enabled: boolean;
+  require_kyc_verified: boolean;
+  auto_approve_rewards: boolean;
+  reward_cents: number;
+  qualifying_usdt: number;
+  min_withdrawal_cents: number;
+  max_reward_per_user_cents: number | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface ReferralCode {
+  id: string;
+  user_id: string;
+  code: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferralAttribution {
+  id: string;
+  referrer_user_id: string;
+  referred_user_id: string;
+  referral_code_id: string;
+  referral_code: string;
+  status: ReferralAttributionStatus;
+  cumulative_eligible_micro_usdt: number;
+  cumulative_rewarded_cents: number;
+  is_suspicious: boolean;
+  suspicious_reasons: string[];
+  signup_ip: string | null;
+  signup_device_hash: string | null;
+  qualified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferralReward {
+  id: string;
+  attribution_id: string;
+  referrer_user_id: string;
+  referred_user_id: string;
+  order_id: string;
+  order_number: string;
+  order_usdt_micro: number;
+  cumulative_usdt_micro_after: number;
+  reward_cents: number;
+  status: ReferralRewardStatus;
+  exchange_rate_applied: number | null;
+  lyd_amount_fils: number | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+  reversed_at: string | null;
+  admin_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferralLedgerEntry {
+  id: string;
+  idempotency_key: string;
+  referrer_user_id: string;
+  referred_user_id: string | null;
+  attribution_id: string | null;
+  reward_id: string | null;
+  order_id: string | null;
+  entry_type: ReferralLedgerEntryType;
+  amount_usd_cents: number;
+  exchange_rate_applied: number | null;
+  amount_lyd_fils: number | null;
+  balance_after_approved_cents: number;
+  description: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface ReferralAuditLog {
+  id: string;
+  actor_id: string | null;
+  actor_role: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  reason: string | null;
+  details_json: Record<string, unknown>;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface ReferralStore {
+  version: number;
+  settings: ReferralSettings;
+  codes: ReferralCode[];
+  attributions: ReferralAttribution[];
+  rewards: ReferralReward[];
+  ledger: ReferralLedgerEntry[];
+  audit_logs: ReferralAuditLog[];
+  updatedAt: string;
+}
+
+export interface ReferralBalances {
+  pendingCents: number;
+  approvedCents: number;
+  paidCents: number;
+  reversedCents: number;
+  totalEarnedCents: number;
+  approvedLydFils: number;
+  pendingLydFils: number;
+  paidLydFils: number;
+}
+
 

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { dispatchNotification } from '@/lib/push';
 import { getClientIp, verifyOrigin } from '@/lib/security';
 import { KycStatus } from '@/lib/types';
+import { onReferredUserKycVerified } from '@/lib/referrals';
 
 export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'users');
@@ -104,6 +105,9 @@ export async function PATCH(req: NextRequest) {
   });
 
   if (body.kyc_status === 'verified') {
+    await onReferredUserKycVerified(updated.id).catch((err) => {
+      console.error('Referral KYC verification hook failed:', err);
+    });
     await dispatchNotification({
       userId: updated.id,
       type: 'order_updates',

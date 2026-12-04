@@ -8,6 +8,7 @@ import { getSessionUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getUserDailyLimitSummary } from '@/lib/limits';
 import { getOrRefreshRates } from '@/lib/prices';
+import { REFERRAL_COOKIE_NAME } from '@/lib/referral-math';
 import { getOfficialSiteUrl, toOfficialAbsoluteUrl } from '@/lib/seo';
 import type { Order } from '@/lib/types';
 
@@ -91,7 +92,12 @@ export default async function HomePage({
       <>
         <JsonLd data={schemaData} />
         <AppShell siteContent={gateSiteContent} hideBottomNav>
-          <LoginClient nextPath="/" appName={siteContent.app_name_ar} isHomeGate />
+          <LoginClient
+            nextPath="/"
+            appName={siteContent.app_name_ar}
+            isHomeGate
+            hasReferralInvite={Boolean(cookieStore.get(REFERRAL_COOKIE_NAME)?.value)}
+          />
         </AppShell>
       </>
     );

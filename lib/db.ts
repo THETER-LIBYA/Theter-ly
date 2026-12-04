@@ -46,6 +46,15 @@ import {
   type AnalyticsOsType,
   type AnalyticsRange,
   type PublicSupportChatThread,
+  type ReferralAttribution,
+  type ReferralAttributionStatus,
+  type ReferralAuditLog,
+  type ReferralCode,
+  type ReferralLedgerEntry,
+  type ReferralReward,
+  type ReferralRewardStatus,
+  type ReferralSettings,
+  type ReferralStore,
   type SiteAnalyticsStore,
   type SupportChatMeta,
   type SupportChatTurn,
@@ -147,6 +156,7 @@ interface LocalStore {
   site_analytics?: SiteAnalyticsStore;
   wallet_state?: WalletStore;
   network_state?: NetworkStoreState;
+  referral_state?: ReferralStore;
 }
 
 const DATA_DIR = getWritableDataDir();
@@ -495,6 +505,76 @@ function normalizeNetworkStore(raw?: Partial<NetworkStoreState> | null): Network
   };
 }
 
+function createInitialReferralStore(): ReferralStore {
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    settings: {
+      id: 'default',
+      is_enabled: true,
+      require_kyc_verified: true,
+      auto_approve_rewards: false,
+      reward_cents: 10,
+      qualifying_usdt: 25,
+      min_withdrawal_cents: 500,
+      max_reward_per_user_cents: null,
+      updated_by: null,
+      updated_at: now,
+    },
+    codes: [],
+    attributions: [],
+    rewards: [],
+    ledger: [],
+    audit_logs: [],
+    updatedAt: now,
+  };
+}
+
+function normalizeReferralStore(raw?: Partial<ReferralStore> | null): ReferralStore {
+  const base = createInitialReferralStore();
+  if (!raw || typeof raw !== 'object') return base;
+  const s = raw.settings;
+  return {
+    version: 1,
+    settings: {
+      id: 'default',
+      is_enabled: s?.is_enabled !== undefined ? Boolean(s.is_enabled) : base.settings.is_enabled,
+      require_kyc_verified:
+        s?.require_kyc_verified !== undefined
+          ? Boolean(s.require_kyc_verified)
+          : base.settings.require_kyc_verified,
+      auto_approve_rewards:
+        s?.auto_approve_rewards !== undefined
+          ? Boolean(s.auto_approve_rewards)
+          : base.settings.auto_approve_rewards,
+      reward_cents:
+        Number.isFinite(Number(s?.reward_cents)) && Number(s?.reward_cents) >= 0
+          ? Math.trunc(Number(s?.reward_cents))
+          : base.settings.reward_cents,
+      qualifying_usdt:
+        Number.isFinite(Number(s?.qualifying_usdt)) && Number(s?.qualifying_usdt) > 0
+          ? Number(s?.qualifying_usdt)
+          : base.settings.qualifying_usdt,
+      min_withdrawal_cents:
+        Number.isFinite(Number(s?.min_withdrawal_cents)) && Number(s?.min_withdrawal_cents) >= 0
+          ? Math.trunc(Number(s?.min_withdrawal_cents))
+          : base.settings.min_withdrawal_cents,
+      max_reward_per_user_cents:
+        s?.max_reward_per_user_cents === null || s?.max_reward_per_user_cents === undefined
+          ? null
+          : Math.max(0, Math.trunc(Number(s.max_reward_per_user_cents))),
+      updated_by: s?.updated_by || null,
+      updated_at: s?.updated_at || base.settings.updated_at,
+    },
+    codes: Array.isArray(raw.codes) ? [...raw.codes] : [],
+    attributions: Array.isArray(raw.attributions) ? [...raw.attributions] : [],
+    rewards: Array.isArray(raw.rewards) ? [...raw.rewards] : [],
+    ledger: Array.isArray(raw.ledger) ? [...raw.ledger] : [],
+    audit_logs: Array.isArray(raw.audit_logs) ? [...raw.audit_logs] : [],
+    updatedAt: raw.updatedAt || base.updatedAt,
+  };
+}
+
 function createInitialStore(): LocalStore {
   const now = new Date().toISOString();
   return {
@@ -609,6 +689,7 @@ function createInitialStore(): LocalStore {
     site_analytics: createInitialSiteAnalyticsStore(),
     wallet_state: createInitialWalletStore(),
     network_state: createInitialNetworkStore(),
+    referral_state: createInitialReferralStore(),
   };
 }
 
@@ -4879,6 +4960,706 @@ export const db = {
       };
       return store.settings;
     });
+  },
+
+  // --- Referral Program Repository (Supabase Tables + Local JSON Fallback) ---
+  async creditUserWalletFromReferral(input: {
+    userId: string;
+    amountLyd: number;
+    payoutId: string;
+    usdCents: number;
+    exchangeRate: number;
+    actorId: string;
+  }): Promise<{ balanceAfterLyd: number; transactionId: string; deduplicated: boolean }> {
+    return this.mutateWalletStore((store) => {
+      const now = new Date().toISOString();
+      const amount = roundLyd(input.amountLyd);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error('مبلغ التحويل للمحفظة غير صالح');
+      }
+      const existingTx = store.transactions.find(
+        (t) => t.type === 'referral_transfer' && t.reference_id === input.payoutId
+      );
+      const existingBal = store.balances[input.userId] || createEmptyBalanceRecord(now);
+      if (existingTx) {
+        return {
+          balanceAfterLyd: roundLyd(existingBal.balance_lyd),
+          transactionId: existingTx.id,
+          deduplicated: true,
+        };
+      }
+      const nextBal = roundLyd(existingBal.balance_lyd + amount);
+      store.balances[input.userId] = {
+        balance_lyd: nextBal,
+        total_deposited_lyd: roundLyd(existingBal.total_deposited_lyd + amount),
+        total_spent_lyd: existingBal.total_spent_lyd,
+        updated_at: now,
+      };
+      const txId = crypto.randomUUID();
+      const usdText = (input.usdCents / 100).toFixed(2);
+      store.transactions.unshift({
+        id: txId,
+        user_id: input.userId,
+        type: 'referral_transfer',
+        amount_lyd: amount,
+        balance_after_lyd: nextBal,
+        reference_id: input.payoutId,
+        description: `تحويل أرباح الإحالات ($${usdText} × ${input.exchangeRate.toFixed(3)}) إلى المحفظة`,
+        created_by: input.actorId,
+        created_at: now,
+      });
+      if (store.transactions.length > 2500) {
+        store.transactions = store.transactions.slice(0, 2500);
+      }
+      return { balanceAfterLyd: nextBal, transactionId: txId, deduplicated: false };
+    });
+  },
+
+  async hasSharedDeviceBetweenUsers(userIdA: string, userIdB: string): Promise<boolean> {
+    if (!userIdA || !userIdB || userIdA === userIdB) return false;
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const [{ data: devsA }, { data: devsB }] = await Promise.all([
+        sb
+          .from('trusted_devices')
+          .select('device_token_hash')
+          .eq('user_id', userIdA)
+          .is('revoked_at', null),
+        sb
+          .from('trusted_devices')
+          .select('device_token_hash')
+          .eq('user_id', userIdB)
+          .is('revoked_at', null),
+      ]);
+      const setA = new Set((devsA || []).map((d: { device_token_hash: string }) => d.device_token_hash));
+      return (devsB || []).some((d: { device_token_hash: string }) => setA.has(d.device_token_hash));
+    }
+    const devs = readLocalStore().trusted_devices || [];
+    const setA = new Set(
+      devs.filter((d) => d.user_id === userIdA && !d.revoked_at).map((d) => d.device_token_hash)
+    );
+    return devs.some(
+      (d) => d.user_id === userIdB && !d.revoked_at && setA.has(d.device_token_hash)
+    );
+  },
+
+  _getLocalReferralStore(): ReferralStore {
+    const local = readLocalStore();
+    const normalized = normalizeReferralStore(local.referral_state);
+    local.referral_state = normalized;
+    return normalized;
+  },
+
+  _saveLocalReferralStore(refStore: ReferralStore): void {
+    const local = readLocalStore();
+    local.referral_state = {
+      ...refStore,
+      updatedAt: new Date().toISOString(),
+    };
+    writeLocalStore(local);
+  },
+
+  async withReferralLock<T>(fn: () => Promise<T>): Promise<T> {
+    const g = globalThis as unknown as { __zarnixReferralMutex?: Promise<unknown> };
+    const prev = g.__zarnixReferralMutex || Promise.resolve();
+    let result!: T;
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        result = await fn();
+      });
+    g.__zarnixReferralMutex = run;
+    await run;
+    return result;
+  },
+
+  async getReferralSettings(): Promise<ReferralSettings> {
+    const fallback = createInitialReferralStore().settings;
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data, error } = await sb
+        .from('referral_settings')
+        .select('*')
+        .eq('id', 'default')
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) {
+          return fallback;
+        }
+        throw new Error(error.message);
+      }
+      if (data) {
+        return {
+          ...fallback,
+          ...(data as ReferralSettings),
+          reward_cents: Number((data as ReferralSettings).reward_cents ?? 10),
+          qualifying_usdt: Number((data as ReferralSettings).qualifying_usdt ?? 25),
+          min_withdrawal_cents: Number((data as ReferralSettings).min_withdrawal_cents ?? 500),
+          max_reward_per_user_cents:
+            (data as ReferralSettings).max_reward_per_user_cents !== null &&
+            (data as ReferralSettings).max_reward_per_user_cents !== undefined
+              ? Number((data as ReferralSettings).max_reward_per_user_cents)
+              : null,
+        };
+      }
+      await sb.from('referral_settings').upsert(fallback);
+      return fallback;
+    }
+    return this._getLocalReferralStore().settings;
+  },
+
+  async updateReferralSettings(
+    patch: Partial<ReferralSettings>
+  ): Promise<ReferralSettings> {
+    const current = await this.getReferralSettings();
+    const now = new Date().toISOString();
+    const updated: ReferralSettings = {
+      ...current,
+      ...patch,
+      id: 'default',
+      reward_cents: Math.max(0, Math.trunc(Number(patch.reward_cents ?? current.reward_cents))),
+      qualifying_usdt: Math.max(1, Number(patch.qualifying_usdt ?? current.qualifying_usdt)),
+      min_withdrawal_cents: Math.max(
+        0,
+        Math.trunc(Number(patch.min_withdrawal_cents ?? current.min_withdrawal_cents))
+      ),
+      max_reward_per_user_cents:
+        patch.max_reward_per_user_cents === null
+          ? null
+          : patch.max_reward_per_user_cents !== undefined
+            ? Math.max(0, Math.trunc(Number(patch.max_reward_per_user_cents)))
+            : current.max_reward_per_user_cents,
+      updated_at: now,
+    };
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data, error } = await sb
+        .from('referral_settings')
+        .upsert(updated)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data as ReferralSettings;
+    }
+    const store = this._getLocalReferralStore();
+    store.settings = updated;
+    this._saveLocalReferralStore(store);
+    return updated;
+  },
+
+  async getReferralCodeByUserId(userId: string): Promise<ReferralCode | null> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_codes')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      return data as ReferralCode | null;
+    }
+    return this._getLocalReferralStore().codes.find((c) => c.user_id === userId) || null;
+  },
+
+  async getReferralCodeByCode(code: string): Promise<ReferralCode | null> {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return null;
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_codes')
+        .select('*')
+        .eq('code', normalized)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      return data as ReferralCode | null;
+    }
+    return (
+      this._getLocalReferralStore().codes.find((c) => c.code.toUpperCase() === normalized) || null
+    );
+  },
+
+  async createReferralCode(record: ReferralCode): Promise<ReferralCode> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_codes')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data as ReferralCode;
+    }
+    const store = this._getLocalReferralStore();
+    const existingByUser = store.codes.find((c) => c.user_id === record.user_id);
+    if (existingByUser) return existingByUser;
+    if (store.codes.some((c) => c.code.toUpperCase() === record.code.toUpperCase())) {
+      throw new Error('duplicate key value violates unique constraint referral_codes_code_key');
+    }
+    store.codes.push(record);
+    this._saveLocalReferralStore(store);
+    return record;
+  },
+
+  async getReferralAttributionByReferredUserId(
+    referredUserId: string
+  ): Promise<ReferralAttribution | null> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_attributions')
+        .select('*')
+        .eq('referred_user_id', referredUserId)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      if (!data) return null;
+      return {
+        ...(data as ReferralAttribution),
+        cumulative_eligible_micro_usdt: Number(data.cumulative_eligible_micro_usdt || 0),
+        cumulative_rewarded_cents: Number(data.cumulative_rewarded_cents || 0),
+        suspicious_reasons: Array.isArray(data.suspicious_reasons) ? data.suspicious_reasons : [],
+      };
+    }
+    return (
+      this._getLocalReferralStore().attributions.find(
+        (a) => a.referred_user_id === referredUserId
+      ) || null
+    );
+  },
+
+  async getReferralAttributionById(id: string): Promise<ReferralAttribution | null> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_attributions')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      if (!data) return null;
+      return {
+        ...(data as ReferralAttribution),
+        cumulative_eligible_micro_usdt: Number(data.cumulative_eligible_micro_usdt || 0),
+        cumulative_rewarded_cents: Number(data.cumulative_rewarded_cents || 0),
+        suspicious_reasons: Array.isArray(data.suspicious_reasons) ? data.suspicious_reasons : [],
+      };
+    }
+    return this._getLocalReferralStore().attributions.find((a) => a.id === id) || null;
+  },
+
+  async listReferralAttributions(filter?: {
+    referrerUserId?: string;
+    status?: ReferralAttributionStatus;
+    suspiciousOnly?: boolean;
+  }): Promise<ReferralAttribution[]> {
+    if (isSupabaseConfigured()) {
+      let query = getSupabaseAdmin()!
+        .from('referral_attributions')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (filter?.referrerUserId) query = query.eq('referrer_user_id', filter.referrerUserId);
+      if (filter?.status) query = query.eq('status', filter.status);
+      if (filter?.suspiciousOnly) query = query.eq('is_suspicious', true);
+      const { data, error } = await query;
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return [];
+        throw new Error(error.message);
+      }
+      return ((data || []) as ReferralAttribution[]).map((row) => ({
+        ...row,
+        cumulative_eligible_micro_usdt: Number(row.cumulative_eligible_micro_usdt || 0),
+        cumulative_rewarded_cents: Number(row.cumulative_rewarded_cents || 0),
+        suspicious_reasons: Array.isArray(row.suspicious_reasons) ? row.suspicious_reasons : [],
+      }));
+    }
+    let list = [...this._getLocalReferralStore().attributions].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
+    );
+    if (filter?.referrerUserId) list = list.filter((a) => a.referrer_user_id === filter.referrerUserId);
+    if (filter?.status) list = list.filter((a) => a.status === filter.status);
+    if (filter?.suspiciousOnly) list = list.filter((a) => a.is_suspicious);
+    return list;
+  },
+
+  async createReferralAttribution(record: ReferralAttribution): Promise<ReferralAttribution> {
+    if (record.referrer_user_id === record.referred_user_id) {
+      throw new Error('لا يمكن إحالة الحساب لنفسه');
+    }
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_attributions')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return {
+        ...(data as ReferralAttribution),
+        cumulative_eligible_micro_usdt: Number(data.cumulative_eligible_micro_usdt || 0),
+        cumulative_rewarded_cents: Number(data.cumulative_rewarded_cents || 0),
+        suspicious_reasons: Array.isArray(data.suspicious_reasons) ? data.suspicious_reasons : [],
+      };
+    }
+    const store = this._getLocalReferralStore();
+    if (store.attributions.some((a) => a.referred_user_id === record.referred_user_id)) {
+      throw new Error('duplicate key value violates unique constraint referral_attributions_referred_user_id_key');
+    }
+    store.attributions.push(record);
+    this._saveLocalReferralStore(store);
+    return record;
+  },
+
+  async updateReferralAttribution(
+    id: string,
+    patch: Partial<
+      Pick<
+        ReferralAttribution,
+        | 'status'
+        | 'cumulative_eligible_micro_usdt'
+        | 'cumulative_rewarded_cents'
+        | 'is_suspicious'
+        | 'suspicious_reasons'
+        | 'qualified_at'
+      >
+    >
+  ): Promise<ReferralAttribution | null> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_attributions')
+        .update({ ...patch, updated_at: now })
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      return {
+        ...(data as ReferralAttribution),
+        cumulative_eligible_micro_usdt: Number(data.cumulative_eligible_micro_usdt || 0),
+        cumulative_rewarded_cents: Number(data.cumulative_rewarded_cents || 0),
+        suspicious_reasons: Array.isArray(data.suspicious_reasons) ? data.suspicious_reasons : [],
+      };
+    }
+    const store = this._getLocalReferralStore();
+    const idx = store.attributions.findIndex((a) => a.id === id);
+    if (idx === -1) return null;
+    store.attributions[idx] = {
+      ...store.attributions[idx],
+      ...patch,
+      updated_at: now,
+    };
+    this._saveLocalReferralStore(store);
+    return store.attributions[idx];
+  },
+
+  async getReferralRewardByOrderId(orderId: string): Promise<ReferralReward | null> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_rewards')
+        .select('*')
+        .eq('order_id', orderId)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      if (!data) return null;
+      return {
+        ...(data as ReferralReward),
+        order_usdt_micro: Number(data.order_usdt_micro || 0),
+        cumulative_usdt_micro_after: Number(data.cumulative_usdt_micro_after || 0),
+        reward_cents: Number(data.reward_cents || 0),
+        exchange_rate_applied:
+          data.exchange_rate_applied !== null ? Number(data.exchange_rate_applied) : null,
+        lyd_amount_fils: data.lyd_amount_fils !== null ? Number(data.lyd_amount_fils) : null,
+      };
+    }
+    return this._getLocalReferralStore().rewards.find((r) => r.order_id === orderId) || null;
+  },
+
+  async getReferralRewardById(rewardId: string): Promise<ReferralReward | null> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_rewards')
+        .select('*')
+        .eq('id', rewardId)
+        .maybeSingle();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return null;
+        throw new Error(error.message);
+      }
+      if (!data) return null;
+      return {
+        ...(data as ReferralReward),
+        order_usdt_micro: Number(data.order_usdt_micro || 0),
+        cumulative_usdt_micro_after: Number(data.cumulative_usdt_micro_after || 0),
+        reward_cents: Number(data.reward_cents || 0),
+        exchange_rate_applied:
+          data.exchange_rate_applied !== null ? Number(data.exchange_rate_applied) : null,
+        lyd_amount_fils: data.lyd_amount_fils !== null ? Number(data.lyd_amount_fils) : null,
+      };
+    }
+    return this._getLocalReferralStore().rewards.find((r) => r.id === rewardId) || null;
+  },
+
+  async listReferralRewards(filter?: {
+    referrerUserId?: string;
+    referredUserId?: string;
+    status?: ReferralRewardStatus;
+  }): Promise<ReferralReward[]> {
+    if (isSupabaseConfigured()) {
+      let query = getSupabaseAdmin()!
+        .from('referral_rewards')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (filter?.referrerUserId) query = query.eq('referrer_user_id', filter.referrerUserId);
+      if (filter?.referredUserId) query = query.eq('referred_user_id', filter.referredUserId);
+      if (filter?.status) query = query.eq('status', filter.status);
+      const { data, error } = await query;
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return [];
+        throw new Error(error.message);
+      }
+      return ((data || []) as ReferralReward[]).map((row) => ({
+        ...row,
+        order_usdt_micro: Number(row.order_usdt_micro || 0),
+        cumulative_usdt_micro_after: Number(row.cumulative_usdt_micro_after || 0),
+        reward_cents: Number(row.reward_cents || 0),
+        exchange_rate_applied:
+          row.exchange_rate_applied !== null ? Number(row.exchange_rate_applied) : null,
+        lyd_amount_fils: row.lyd_amount_fils !== null ? Number(row.lyd_amount_fils) : null,
+      }));
+    }
+    let list = [...this._getLocalReferralStore().rewards].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
+    );
+    if (filter?.referrerUserId) list = list.filter((r) => r.referrer_user_id === filter.referrerUserId);
+    if (filter?.referredUserId) list = list.filter((r) => r.referred_user_id === filter.referredUserId);
+    if (filter?.status) list = list.filter((r) => r.status === filter.status);
+    return list;
+  },
+
+  async createReferralReward(record: ReferralReward): Promise<ReferralReward> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_rewards')
+        .insert(record)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return {
+        ...(data as ReferralReward),
+        order_usdt_micro: Number(data.order_usdt_micro || 0),
+        cumulative_usdt_micro_after: Number(data.cumulative_usdt_micro_after || 0),
+        reward_cents: Number(data.reward_cents || 0),
+        exchange_rate_applied:
+          data.exchange_rate_applied !== null ? Number(data.exchange_rate_applied) : null,
+        lyd_amount_fils: data.lyd_amount_fils !== null ? Number(data.lyd_amount_fils) : null,
+      };
+    }
+    const store = this._getLocalReferralStore();
+    if (store.rewards.some((r) => r.order_id === record.order_id)) {
+      throw new Error('duplicate key value violates unique constraint referral_rewards_order_id_key');
+    }
+    store.rewards.push(record);
+    this._saveLocalReferralStore(store);
+    return record;
+  },
+
+  async updateReferralReward(
+    id: string,
+    patch: Partial<
+      Pick<
+        ReferralReward,
+        | 'status'
+        | 'exchange_rate_applied'
+        | 'lyd_amount_fils'
+        | 'approved_by'
+        | 'approved_at'
+        | 'paid_at'
+        | 'reversed_at'
+        | 'admin_note'
+      >
+    >
+  ): Promise<ReferralReward | null> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_rewards')
+        .update({ ...patch, updated_at: now })
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      return {
+        ...(data as ReferralReward),
+        order_usdt_micro: Number(data.order_usdt_micro || 0),
+        cumulative_usdt_micro_after: Number(data.cumulative_usdt_micro_after || 0),
+        reward_cents: Number(data.reward_cents || 0),
+        exchange_rate_applied:
+          data.exchange_rate_applied !== null ? Number(data.exchange_rate_applied) : null,
+        lyd_amount_fils: data.lyd_amount_fils !== null ? Number(data.lyd_amount_fils) : null,
+      };
+    }
+    const store = this._getLocalReferralStore();
+    const idx = store.rewards.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    store.rewards[idx] = {
+      ...store.rewards[idx],
+      ...patch,
+      updated_at: now,
+    };
+    this._saveLocalReferralStore(store);
+    return store.rewards[idx];
+  },
+
+  async appendReferralLedgerEntry(
+    input: Omit<ReferralLedgerEntry, 'id' | 'created_at'>
+  ): Promise<{ entry: ReferralLedgerEntry; deduplicated: boolean }> {
+    const record: ReferralLedgerEntry = {
+      ...input,
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data: existing } = await sb
+        .from('referral_ledger')
+        .select('*')
+        .eq('idempotency_key', input.idempotency_key)
+        .maybeSingle();
+      if (existing) {
+        return {
+          entry: {
+            ...(existing as ReferralLedgerEntry),
+            amount_usd_cents: Number(existing.amount_usd_cents || 0),
+            balance_after_approved_cents: Number(existing.balance_after_approved_cents || 0),
+            exchange_rate_applied:
+              existing.exchange_rate_applied !== null
+                ? Number(existing.exchange_rate_applied)
+                : null,
+            amount_lyd_fils:
+              existing.amount_lyd_fils !== null ? Number(existing.amount_lyd_fils) : null,
+          },
+          deduplicated: true,
+        };
+      }
+      const { data, error } = await sb
+        .from('referral_ledger')
+        .insert(record)
+        .select()
+        .single();
+      if (error) {
+        if (/23505|duplicate/i.test(error.message)) {
+          const { data: retry } = await sb
+            .from('referral_ledger')
+            .select('*')
+            .eq('idempotency_key', input.idempotency_key)
+            .single();
+          if (retry) {
+            return { entry: retry as ReferralLedgerEntry, deduplicated: true };
+          }
+        }
+        throw new Error(error.message);
+      }
+      return { entry: data as ReferralLedgerEntry, deduplicated: false };
+    }
+
+    const store = this._getLocalReferralStore();
+    const existing = store.ledger.find((l) => l.idempotency_key === input.idempotency_key);
+    if (existing) {
+      return { entry: existing, deduplicated: true };
+    }
+    store.ledger.unshift(record);
+    this._saveLocalReferralStore(store);
+    return { entry: record, deduplicated: false };
+  },
+
+  async listReferralLedger(filter?: {
+    referrerUserId?: string;
+    limit?: number;
+  }): Promise<ReferralLedgerEntry[]> {
+    const limit = filter?.limit || 300;
+    if (isSupabaseConfigured()) {
+      let query = getSupabaseAdmin()!
+        .from('referral_ledger')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (filter?.referrerUserId) query = query.eq('referrer_user_id', filter.referrerUserId);
+      const { data, error } = await query;
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return [];
+        throw new Error(error.message);
+      }
+      return ((data || []) as ReferralLedgerEntry[]).map((row) => ({
+        ...row,
+        amount_usd_cents: Number(row.amount_usd_cents || 0),
+        balance_after_approved_cents: Number(row.balance_after_approved_cents || 0),
+        exchange_rate_applied:
+          row.exchange_rate_applied !== null ? Number(row.exchange_rate_applied) : null,
+        amount_lyd_fils: row.amount_lyd_fils !== null ? Number(row.amount_lyd_fils) : null,
+      }));
+    }
+    let list = [...this._getLocalReferralStore().ledger].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
+    );
+    if (filter?.referrerUserId) list = list.filter((l) => l.referrer_user_id === filter.referrerUserId);
+    return list.slice(0, limit);
+  },
+
+  async appendReferralAuditLog(
+    log: Omit<ReferralAuditLog, 'id' | 'created_at'>
+  ): Promise<ReferralAuditLog> {
+    const record: ReferralAuditLog = {
+      ...log,
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_audit_logs')
+        .insert(record)
+        .select()
+        .single();
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return record;
+        throw new Error(error.message);
+      }
+      return data as ReferralAuditLog;
+    }
+    const store = this._getLocalReferralStore();
+    store.audit_logs.unshift(record);
+    if (store.audit_logs.length > 2000) {
+      store.audit_logs = store.audit_logs.slice(0, 2000);
+    }
+    this._saveLocalReferralStore(store);
+    return record;
+  },
+
+  async listReferralAuditLogs(limit = 200): Promise<ReferralAuditLog[]> {
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseAdmin()!
+        .from('referral_audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) {
+        if (/42P01|does not exist|schema cache/i.test(error.message)) return [];
+        throw new Error(error.message);
+      }
+      return (data || []) as ReferralAuditLog[];
+    }
+    return [...this._getLocalReferralStore().audit_logs]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit);
   },
 };
 

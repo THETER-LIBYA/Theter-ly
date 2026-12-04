@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Eye,
   Fingerprint,
+  Gift,
   KeyRound,
   Lock,
   Phone,
@@ -49,10 +50,12 @@ export function LoginClient({
   nextPath,
   appName,
   isHomeGate = false,
+  hasReferralInvite = false,
 }: {
   nextPath: string;
   appName: string;
   isHomeGate?: boolean;
+  hasReferralInvite?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -240,6 +243,18 @@ export function LoginClient({
             منصتك المباشرة لشراء وبيع عملة USDT مقابل الدينار عبر التحويلات المصرفية وشبكتي BNB (BEP20) وTRON (TRC20) بإشراف فوري وموثوق.
           </p>
         </div>
+
+        {hasReferralInvite && (
+          <div className="rounded-2xl bg-emerald-500/12 border border-[#10F5A6]/40 px-4 py-3 text-xs text-emerald-100 leading-relaxed flex items-start gap-2.5">
+            <Gift className="w-4 h-4 text-[#10F5A6] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold text-[#10F5A6]">تمت دعوتك للانضمام إلى {appName}</p>
+              <p className="text-[11px] text-slate-200 mt-0.5">
+                سجّل حسابك الجديد برقم الهاتف وأكمل توثيق الهوية لتفعيل مزايا دعوة الأصدقاء تلقائياً.
+              </p>
+            </div>
+          </div>
+        )}
 
         {redirectNotice && (
           <div className="rounded-2xl bg-sky-500/15 border border-sky-400/35 px-4 py-3 text-xs text-sky-100 font-semibold leading-relaxed text-center">

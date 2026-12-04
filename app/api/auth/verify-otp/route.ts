@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { notifyAllAdmins } from '@/lib/push';
 import {
+  bindReferralAttributionOnSignup,
+  ensureUserReferralCode,
+} from '@/lib/referrals';
+import { REFERRAL_COOKIE_NAME } from '@/lib/referral-math';
+import {
   checkRateLimit,
   getClientIp,
   hashOtp,
@@ -33,6 +38,7 @@ export async function POST(req: NextRequest) {
       phone?: string;
       code?: string;
       fullName?: string;
+      referralCode?: string;
     };
 
     const phone = normalizeLibyanPhone(body.phone || '');
@@ -107,7 +113,24 @@ export async function POST(req: NextRequest) {
     });
     user = (await db.getUserById(user.id)) || user;
 
+    // Ensure every user has a unique referral code
+    await ensureUserReferralCode(user.id).catch(() => undefined);
+
+    // Attribute ONLY newly registered accounts (never existing accounts!)
+    let referralBound = false;
     if (isNewUser) {
+      const refCookie = req.cookies.get(REFERRAL_COOKIE_NAME)?.value;
+      const candidateRefCode = refCookie || body.referralCode;
+      if (candidateRefCode) {
+        const attrRes = await bindReferralAttributionOnSignup({
+          referredUser: user,
+          rawCode: candidateRefCode,
+          signupIp: ip,
+          signupDeviceHash: issued.device.device_token_hash,
+        }).catch(() => ({ bound: false }));
+        referralBound = Boolean(attrRes.bound);
+      }
+
       await notifyAllAdmins({
         fallbackTitle: 'مستخدم جديد سجّل في ZarnixPay',
         fallbackBody: `انضم عميل جديد برقم الهاتف +${user.phone} (${user.full_name}).`,
@@ -121,10 +144,14 @@ export async function POST(req: NextRequest) {
       token: issued.rawSessionToken,
       deviceId: issued.device.id,
       isNewDevice: issued.isNewDevice,
+      referralBound,
       needsTerms: !user.terms_accepted_at,
       needsOnboarding: !user.onboarding_completed,
     });
     attachAuthCookies(res, issued);
+    if (referralBound || isNewUser) {
+      res.cookies.set(REFERRAL_COOKIE_NAME, '', { path: '/', maxAge: 0 });
+    }
     return res;
   } catch (err) {
     return NextResponse.json(
