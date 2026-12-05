@@ -277,33 +277,33 @@ export function HomeDashboard({
             </div>
 
             {/* Live prices.ly Exchange Rates Bar */}
-            <div className="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-3 items-center gap-2">
-              <div className="text-right min-w-0">
-                <span className="text-[10px] text-slate-400 block truncate">سعر الشحن</span>
-                <span className="text-sm sm:text-base font-extrabold text-[#F5B731] tabular-nums font-[family-name:var(--font-latin)]">
-                  {Number(rates.buy_rate).toFixed(3)}{' '}
-                  <span className="text-[10px] text-slate-300">د.ل</span>
-                </span>
+            <div className="mt-4 pt-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+                <div className="text-right">
+                  <span className="text-[10px] text-slate-400 block whitespace-nowrap">سعر الشحن</span>
+                  <span className="text-sm sm:text-base font-extrabold text-[#F5B731] tabular-nums font-[family-name:var(--font-latin)] whitespace-nowrap">
+                    {Number(rates.buy_rate).toFixed(3)}{' '}
+                    <span className="text-[10px] text-slate-300">د.ل</span>
+                  </span>
+                </div>
+
+                <div className="text-right">
+                  <span className="text-[10px] text-slate-400 block whitespace-nowrap">سحب الأرباح</span>
+                  <span className="text-sm sm:text-base font-extrabold text-[#10F5A6] tabular-nums font-[family-name:var(--font-latin)] whitespace-nowrap">
+                    {Number(rates.sell_rate).toFixed(3)}{' '}
+                    <span className="text-[10px] text-slate-300">د.ل</span>
+                  </span>
+                </div>
               </div>
 
-              <div className="text-center min-w-0">
-                <span className="text-[10px] text-slate-400 block truncate">سحب الأرباح</span>
-                <span className="text-sm sm:text-base font-extrabold text-[#10F5A6] tabular-nums font-[family-name:var(--font-latin)]">
-                  {Number(rates.sell_rate).toFixed(3)}{' '}
-                  <span className="text-[10px] text-slate-300">د.ل</span>
-                </span>
-              </div>
-
-              <div className="text-left flex justify-end min-w-0">
-                <button
-                  type="button"
-                  onClick={handleRefreshRates}
-                  className="min-h-[38px] h-auto px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full overflow-hidden transition cursor-pointer"
-                >
-                  <RefreshCw className={`w-3 h-3 text-[#F5B731] shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
-                  <span className="truncate">{rates.source === 'manual' ? 'معتمد' : 'تحديث السعر'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleRefreshRates}
+                className="min-h-[38px] h-auto px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 text-[#F5B731] shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>{rates.source === 'manual' ? 'السعر معتمد' : 'تحديث السعر'}</span>
+              </button>
             </div>
           </motion.section>
 
@@ -311,20 +311,20 @@ export function HomeDashboard({
           <div className="grid grid-cols-2 gap-3">
             <Link
               href="/wallet"
-              className="tl-gold-btn min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-extrabold text-xs sm:text-sm min-w-0 overflow-hidden transition active:scale-[0.98] hover:brightness-105"
+              className="tl-gold-btn min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-extrabold text-xs sm:text-sm text-center leading-snug transition active:scale-[0.98] hover:brightness-105"
             >
               <span className="w-5 h-5 rounded-full bg-[#071022] text-[#F5B731] flex items-center justify-center shrink-0">
                 <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
               </span>
-              <span className="truncate">شحن المحفظة</span>
+              <span>شحن المحفظة</span>
             </Link>
 
             <Link
               href="/orders"
-              className="tl-glass-card min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-bold text-xs sm:text-sm text-white hover:border-[#F5B731]/40 min-w-0 overflow-hidden transition active:scale-[0.98]"
+              className="tl-glass-card min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-bold text-xs sm:text-sm text-white text-center leading-snug hover:border-[#F5B731]/40 transition active:scale-[0.98]"
             >
               <History className="w-4 h-4 text-[#F5B731] shrink-0" />
-              <span className="truncate">سجل العمليات</span>
+              <span>سجل العمليات</span>
             </Link>
           </div>
 
@@ -418,18 +418,22 @@ export function HomeDashboard({
             {canBuy ? (
               <Link
                 href="/platforms"
-                className="tl-glass-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 border border-[#F5B731]/30 hover:border-[#F5B731]/65 min-w-0 overflow-hidden transition"
+                className="tl-glass-card min-h-[86px] h-auto rounded-2xl p-3.5 flex flex-col justify-between gap-2 border border-[#F5B731]/30 hover:border-[#F5B731]/65 min-w-0 transition active:scale-[0.98]"
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 w-full">
                   <span className="w-8 h-8 rounded-xl bg-[#F5B731]/15 text-[#F5B731] flex items-center justify-center shrink-0">
                     <Zap className="w-4 h-4" />
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">شحن حساب تداول</div>
-                    <div className="text-[10px] text-slate-400 truncate">كريبتو وفوركس</div>
+                  <ChevronLeft className="w-4 h-4 text-[#F5B731] shrink-0" />
+                </div>
+                <div className="w-full text-right space-y-0.5">
+                  <div className="text-[13px] font-extrabold text-white leading-snug">
+                    شحن حساب تداول
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-snug">
+                    كريبتو وفوركس
                   </div>
                 </div>
-                <ChevronLeft className="w-4 h-4 text-[#F5B731] shrink-0" />
               </Link>
             ) : (
               <button
@@ -437,15 +441,20 @@ export function HomeDashboard({
                 onClick={() =>
                   setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
                 }
-                className="tl-glass-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 opacity-75 min-w-0 overflow-hidden cursor-pointer"
+                className="tl-glass-card min-h-[86px] h-auto rounded-2xl p-3.5 flex flex-col justify-between gap-2 opacity-80 min-w-0 transition cursor-pointer text-right"
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 w-full">
                   <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
                     <ArrowDown className="w-4 h-4" />
                   </span>
-                  <div className="text-right min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">الشحن متوقف</div>
-                    <div className="text-[10px] text-rose-300 truncate">اضغط للتفاصيل</div>
+                  <ChevronLeft className="w-4 h-4 text-rose-300 shrink-0" />
+                </div>
+                <div className="w-full text-right space-y-0.5">
+                  <div className="text-[13px] font-extrabold text-white leading-snug">
+                    الشحن متوقف
+                  </div>
+                  <div className="text-[11px] text-rose-300 leading-snug">
+                    اضغط للتفاصيل
                   </div>
                 </div>
               </button>
@@ -454,18 +463,22 @@ export function HomeDashboard({
             {canSell ? (
               <Link
                 href="/sell"
-                className="tl-sell-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 hover:border-[#10F5A6]/60 min-w-0 overflow-hidden transition"
+                className="tl-sell-card min-h-[86px] h-auto rounded-2xl p-3.5 flex flex-col justify-between gap-2 hover:border-[#10F5A6]/60 min-w-0 transition active:scale-[0.98]"
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 w-full">
                   <span className="w-8 h-8 rounded-xl bg-[#10F5A6]/15 text-[#10F5A6] flex items-center justify-center shrink-0">
                     <ArrowUp className="w-4 h-4" />
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">سحب أرباح / بيع</div>
-                    <div className="text-[10px] text-slate-400 truncate">استلم بالدينار الليبي</div>
+                  <ChevronLeft className="w-4 h-4 text-[#10F5A6] shrink-0" />
+                </div>
+                <div className="w-full text-right space-y-0.5">
+                  <div className="text-[13px] font-extrabold text-white leading-snug">
+                    سحب أرباح / بيع
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-snug">
+                    استلم بالدينار الليبي
                   </div>
                 </div>
-                <ChevronLeft className="w-4 h-4 text-[#10F5A6] shrink-0" />
               </Link>
             ) : (
               <button
@@ -473,15 +486,20 @@ export function HomeDashboard({
                 onClick={() =>
                   setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'sell')
                 }
-                className="tl-sell-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 opacity-75 min-w-0 overflow-hidden cursor-pointer"
+                className="tl-sell-card min-h-[86px] h-auto rounded-2xl p-3.5 flex flex-col justify-between gap-2 opacity-80 min-w-0 transition cursor-pointer text-right"
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 w-full">
                   <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
                     <ArrowUpRight className="w-4 h-4" />
                   </span>
-                  <div className="text-right min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">السحب متوقف</div>
-                    <div className="text-[10px] text-rose-300 truncate">اضغط للتفاصيل</div>
+                  <ChevronLeft className="w-4 h-4 text-rose-300 shrink-0" />
+                </div>
+                <div className="w-full text-right space-y-0.5">
+                  <div className="text-[13px] font-extrabold text-white leading-snug">
+                    السحب متوقف
+                  </div>
+                  <div className="text-[11px] text-rose-300 leading-snug">
+                    اضغط للتفاصيل
                   </div>
                 </div>
               </button>

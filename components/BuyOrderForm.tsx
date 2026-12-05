@@ -530,26 +530,26 @@ export function BuyOrderForm({
               <button
                 type="button"
                 onClick={() => setDeliveryMode('uid')}
-                className={`min-h-[44px] h-auto px-2 py-2 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden text-center leading-snug transition cursor-pointer ${
+                className={`min-h-[44px] h-auto px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 text-center leading-tight transition cursor-pointer ${
                   deliveryMode === 'uid'
                     ? 'tl-gold-btn'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Hash className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">معرّف الحساب (UID)</span>
+                <span>معرّف الحساب (UID)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDeliveryMode('wallet')}
-                className={`min-h-[44px] h-auto px-2 py-2 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden text-center leading-snug transition cursor-pointer ${
+                className={`min-h-[44px] h-auto px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 text-center leading-tight transition cursor-pointer ${
                   deliveryMode === 'wallet'
                     ? 'tl-gold-btn'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Wallet className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">عنوان المحفظة</span>
+                <span>عنوان المحفظة</span>
               </button>
             </div>
           )}

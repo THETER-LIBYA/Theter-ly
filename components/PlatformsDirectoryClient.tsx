@@ -116,7 +116,7 @@ export function PlatformsDirectoryClient({
                     <div className="text-sm font-extrabold text-white font-[family-name:var(--font-latin)] group-hover:text-[#F5B731] transition truncate">
                       {platform.name}
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                    <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">
                       {platform.supports_uid && platform.supports_wallet
                         ? 'UID أو عنوان المحفظة'
                         : platform.supports_uid
@@ -161,7 +161,7 @@ export function PlatformsDirectoryClient({
                     <div className="text-sm font-extrabold text-white font-[family-name:var(--font-latin)] group-hover:text-[#F5B731] transition truncate">
                       {platform.name}
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                    <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">
                       {platform.supports_wallet && platform.supports_uid
                         ? 'عنوان محفظة أو رقم حساب'
                         : platform.supports_wallet
