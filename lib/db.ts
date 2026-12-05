@@ -3452,6 +3452,26 @@ export const db = {
     if (!store.admin_roles || store.admin_roles.length === 0) {
       store.admin_roles = defaultAdminRoles();
       writeLocalStore(store);
+    } else {
+      let dirty = false;
+      store.admin_roles = store.admin_roles.map((role) => {
+        if (
+          role.slug === 'admin' &&
+          role.is_system &&
+          Array.isArray(role.permissions_json) &&
+          !role.permissions_json.includes('referrals') &&
+          role.permissions_json.includes('audit')
+        ) {
+          dirty = true;
+          return {
+            ...role,
+            permissions_json: [...role.permissions_json, 'referrals'],
+            updated_at: new Date().toISOString(),
+          };
+        }
+        return role;
+      });
+      if (dirty) writeLocalStore(store);
     }
     return [...store.admin_roles];
   },
@@ -5660,6 +5680,16 @@ export const db = {
     return [...this._getLocalReferralStore().audit_logs]
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, limit);
+  },
+
+  async checkReferralTablesReady(): Promise<boolean> {
+    if (!isSupabaseConfigured()) return true;
+    const sb = getSupabaseAdmin()!;
+    const { error } = await sb.from('referral_settings').select('id').limit(1);
+    if (error && /42P01|does not exist|schema cache/i.test(error.message)) {
+      return false;
+    }
+    return !error;
   },
 };
 

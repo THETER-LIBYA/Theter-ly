@@ -10,14 +10,17 @@ import {
   BarChart3,
   Bell,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   FileCheck,
   FileText,
   Gauge,
+  Gift,
   Headphones,
   Loader2,
   LogOut,
@@ -26,26 +29,41 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Upload,
   User as UserIcon,
 } from 'lucide-react';
 import { usePWA } from '@/hooks/usePWA';
 import { formatNumberEn, formatTripoliDateParts } from '@/lib/format';
+import { formatUsdFromCents } from '@/lib/referral-math';
 import type { DailyLimitSummary, User } from '@/lib/types';
 import { AccountSecuritySection } from './AccountSecuritySection';
 
 type SettingsSection = 'kyc' | 'profile' | 'security' | 'preferences';
 
+export interface ProfileReferralSummary {
+  code: string;
+  isEnabled: boolean;
+  requireKycVerified: boolean;
+  approvedUsdFormatted: string;
+  pendingUsdFormatted: string;
+  invitedCount: number;
+  rewardCentsPerUnit: number;
+  qualifyingUsdt: number;
+}
+
 export function AccountClient({
   user: initialUser,
   stats,
   dailyLimit,
+  referralSummary,
   initialOpenSettings = false,
   initialSettingsSection = 'kyc',
 }: {
   user: User;
   stats: { ordersCount: number; completedCount: number };
   dailyLimit: DailyLimitSummary;
+  referralSummary?: ProfileReferralSummary;
   initialOpenSettings?: boolean;
   initialSettingsSection?: SettingsSection;
 }) {
@@ -71,11 +89,24 @@ export function AccountClient({
   const [uploadingPassport, setUploadingPassport] = useState(false);
   const [uploadingBirth, setUploadingBirth] = useState(false);
   const [submittingKyc, setSubmittingKyc] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const { isInstallable, isInstalled, installApp } = usePWA();
 
   const joined = formatTripoliDateParts(user.created_at).dateStr;
+
+  const handleCopyReferralLink = async () => {
+    if (!referralSummary?.code || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/r/${referralSummary.code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedRef(true);
+      window.setTimeout(() => setCopiedRef(false), 2200);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const openSettings = (section: SettingsSection = 'kyc') => {
     setActiveSection(section);
@@ -395,6 +426,107 @@ export function AccountClient({
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Referrals & Offers Hub inside Profile */}
+          <div className="tl-glass-card rounded-3xl p-5 space-y-4 border-[#10F5A6]/25 bg-gradient-to-br from-[#0B1C3C]/90 via-[#08132A] to-[#061822]/90">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
+                  <Gift className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-extrabold text-white">برنامج الإحالات والعروض</h2>
+                    <span
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                        referralSummary?.isEnabled !== false
+                          ? 'bg-emerald-500/15 border-[#10F5A6]/35 text-[#10F5A6]'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                      }`}
+                    >
+                      {referralSummary?.isEnabled !== false ? 'مفعّل' : 'موقوف مؤقتاً'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                    اكسب{' '}
+                    <span className="text-[#10F5A6] font-bold" dir="ltr">
+                      ${formatUsdFromCents(referralSummary?.rewardCentsPerUnit ?? 10)}
+                    </span>{' '}
+                    عن كل{' '}
+                    <span className="text-white font-bold tabular-nums">
+                      {referralSummary?.qualifyingUsdt ?? 25} USDT
+                    </span>{' '}
+                    من مشتريات أصدقائك{referralSummary?.requireKycVerified !== false ? ' الموثقين' : ''}.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {referralSummary?.code && (
+              <div className="rounded-2xl bg-[#071124] border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-slate-400">كود الدعوة الخاص بك</div>
+                  <div className="text-sm font-mono font-extrabold text-[#10F5A6] tracking-wider" dir="ltr">
+                    {referralSummary.code}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyReferralLink}
+                  className="px-3 py-1.5 rounded-xl bg-[#10F5A6]/15 hover:bg-[#10F5A6]/25 border border-[#10F5A6]/35 text-[#10F5A6] text-xs font-extrabold inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                >
+                  {copiedRef ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedRef ? 'تم نسخ الرابط' : 'نسخ رابط الدعوة'}</span>
+                </button>
+              </div>
+            )}
+
+            {referralSummary && (
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-2xl bg-[#071124]/80 border border-white/5 p-2.5">
+                  <div className="text-[10px] text-slate-400">الرصيد المعتمد</div>
+                  <div className="text-sm font-extrabold text-[#10F5A6] tabular-nums mt-0.5" dir="ltr">
+                    ${referralSummary.approvedUsdFormatted}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#071124]/80 border border-white/5 p-2.5">
+                  <div className="text-[10px] text-slate-400">بانتظار الاعتماد</div>
+                  <div className="text-sm font-extrabold text-amber-300 tabular-nums mt-0.5" dir="ltr">
+                    ${referralSummary.pendingUsdFormatted}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#071124]/80 border border-white/5 p-2.5">
+                  <div className="text-[10px] text-slate-400">المدعوون</div>
+                  <div className="text-sm font-extrabold text-white tabular-nums mt-0.5">
+                    {referralSummary.invitedCount}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Link
+                href="/referrals"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs flex items-center justify-between hover:bg-emerald-400 transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Gift className="w-4 h-4" />
+                  <span>لوحة الإحالات والأرباح</span>
+                </span>
+                <ChevronLeft className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/rewards"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#071124] border border-white/15 text-white font-bold text-xs flex items-center justify-between hover:border-sky-400/45 transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-sky-400" />
+                  <span>المكافآت والعروض والمزايا</span>
+                </span>
+                <ChevronLeft className="w-4 h-4 text-slate-400" />
+              </Link>
+            </div>
           </div>
 
           {/* Clean Profile Quick Actions */}

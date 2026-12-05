@@ -157,6 +157,7 @@ export function AdminDashboard() {
     | 'bep20_enabled'
     | 'trc20_enabled'
     | 'default_network'
+    | 'referral_enabled'
     | null
   >(null);
   const [toggleFeedback, setToggleFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -767,6 +768,52 @@ export function AdminDashboard() {
     }
   };
 
+  const handleToggleReferralEnabled = async (nextValue: boolean) => {
+    if (!actor || !actor.permissions.includes('referrals')) return;
+    setTogglingField('referral_enabled');
+    setToggleFeedback(null);
+    try {
+      const res = await fetch('/api/admin/referrals', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_settings', is_enabled: nextValue }),
+      });
+      const data = (await res.json()) as {
+        settings?: AdminReferralsDataPayload['settings'];
+        error?: string;
+      };
+      if (!res.ok || !data.settings) {
+        setToggleFeedback({
+          type: 'err',
+          text: data.error || 'تعذر تحديث حالة برنامج الإحالات',
+        });
+        return;
+      }
+      setReferralsData((prev) => (prev ? { ...prev, settings: data.settings! } : prev));
+      setOverview((prev) =>
+        prev && prev.referralsSummary
+          ? {
+              ...prev,
+              referralsSummary: {
+                ...prev.referralsSummary,
+                isEnabled: Boolean(data.settings!.is_enabled),
+              },
+            }
+          : prev
+      );
+      setToggleFeedback({
+        type: 'ok',
+        text: nextValue
+          ? 'تم تفعيل برنامج الإحالات والمكافآت بنجاح.'
+          : 'تم إيقاف برنامج الإحالات والمكافآت مؤقتاً.',
+      });
+    } catch {
+      setToggleFeedback({ type: 'err', text: 'تعذر الاتصال بالخادم لتحديث حالة الإحالات.' });
+    } finally {
+      setTogglingField(null);
+    }
+  };
+
   if (checkingAuth) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-[#040B1A]">
@@ -834,10 +881,10 @@ export function AdminDashboard() {
       icon: Coins,
       badge: pendingTopupsBadge,
     },
+    { id: 'referrals', label: 'برنامج الإحالات', icon: Gift, badge: referralsBadge },
     { id: 'rates', label: 'إدارة التسعير', icon: Tag },
     { id: 'payments', label: 'الدفع والمحافظ', icon: Wallet },
     { id: 'users', label: 'العملاء والتوثيق', icon: Users },
-    { id: 'referrals', label: 'برنامج الإحالات', icon: Gift, badge: referralsBadge },
     { id: 'support', label: 'رسائل الدعم', icon: Headphones, badge: openSupportBadge },
     { id: 'notifications', label: 'الإشعارات', icon: Bell },
     { id: 'content', label: 'المحتوى والهوية', icon: ImageIcon },
@@ -1377,13 +1424,16 @@ export function AdminDashboard() {
               canEditRates={actor.permissions.includes('rates')}
               canManageNetworks={canManageNetworks}
               canViewOrders={actor.permissions.includes('orders')}
+              canManageReferrals={actor.permissions.includes('referrals')}
               togglingField={togglingField}
               toggleFeedback={toggleFeedback}
               onToggleTrade={handleToggleTrade}
               onToggleWalletSetting={handleToggleWalletSetting}
               onToggleNetwork={handleToggleNetwork}
+              onToggleReferralEnabled={handleToggleReferralEnabled}
               onViewAllOrders={() => setActiveTab('orders')}
               onViewWalletTopups={() => setActiveTab('wallet_topups')}
+              onViewReferrals={() => setActiveTab('referrals')}
               onInspectOrder={(orderId) => {
                 setInitialOrderId(orderId);
                 setActiveTab('orders');

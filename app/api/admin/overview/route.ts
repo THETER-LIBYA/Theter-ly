@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { isTelegramConfigured, isVapidEnvConfigured } from '@/lib/push';
+import { formatUsdFromCents } from '@/lib/referral-math';
 import { isResalaConfigured } from '@/lib/resala';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -25,7 +26,21 @@ export async function GET(req: NextRequest) {
   const check = await requireAdminPermission(req, 'overview');
   if (!check.ok) return check.response;
 
-  const [users, orders, ledger, rates, auditLogs, adminPushSubs, walletStore, networkSettings, activeWallets] = await Promise.all([
+  const [
+    users,
+    orders,
+    ledger,
+    rates,
+    auditLogs,
+    adminPushSubs,
+    walletStore,
+    networkSettings,
+    activeWallets,
+    referralSettings,
+    referralAttributions,
+    referralRewards,
+    referralSchemaReady,
+  ] = await Promise.all([
     db.listUsers(),
     db.listOrders({ limit: 1000 }),
     db.listLedgerEntries(500),
@@ -35,6 +50,10 @@ export async function GET(req: NextRequest) {
     db.getWalletStore(),
     db.getNetworkControlSettings(),
     db.listPlatformWallets(true),
+    db.getReferralSettings().catch(() => null),
+    db.listReferralAttributions().catch(() => []),
+    db.listReferralRewards().catch(() => []),
+    db.checkReferralTablesReady().catch(() => false),
   ]);
 
   const pendingTopupsCount = walletStore.topups.filter((t) =>
@@ -127,6 +146,13 @@ export async function GET(req: NextRequest) {
     monthlyMap.set(month, m);
   }
 
+  const pendingReferralCents = referralRewards
+    .filter((r) => r.status === 'pending')
+    .reduce((sum, r) => sum + r.reward_cents, 0);
+  const approvedReferralCents = referralRewards
+    .filter((r) => r.status === 'approved')
+    .reduce((sum, r) => sum + r.reward_cents, 0);
+
   return NextResponse.json({
     kpis: {
       totalUsers: users.length,
@@ -146,6 +172,19 @@ export async function GET(req: NextRequest) {
     activeWalletNetworks: {
       BEP20: activeWallets.some((w) => w.network === 'BEP20'),
       TRC20: activeWallets.some((w) => w.network === 'TRC20'),
+    },
+    referralsSummary: {
+      isEnabled: referralSettings ? Boolean(referralSettings.is_enabled) : true,
+      requireKycVerified: referralSettings ? Boolean(referralSettings.require_kyc_verified) : true,
+      autoApproveRewards: referralSettings ? Boolean(referralSettings.auto_approve_rewards) : false,
+      rewardCents: referralSettings?.reward_cents ?? 10,
+      qualifyingUsdt: referralSettings?.qualifying_usdt ?? 25,
+      totalInvited: referralAttributions.length,
+      pendingRewardsCount: referralRewards.filter((r) => r.status === 'pending').length,
+      pendingUsdFormatted: formatUsdFromCents(pendingReferralCents),
+      approvedUsdFormatted: formatUsdFromCents(approvedReferralCents),
+      suspiciousCount: referralAttributions.filter((a) => a.is_suspicious || a.status === 'flagged').length,
+      schemaReady: referralSchemaReady,
     },
     rates: {
       buy_enabled: Boolean(rates.buy_enabled),

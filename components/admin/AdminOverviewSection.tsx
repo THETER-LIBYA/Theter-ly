@@ -13,6 +13,7 @@ import {
   Coins,
   Database,
   Eye,
+  Gift,
   Handshake,
   Layers,
   Loader2,
@@ -26,6 +27,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatNumberEn } from '@/lib/format';
+import { formatUsdFromCents } from '@/lib/referral-math';
 import type { CryptoNetwork, NetworkControlSettings, Order, WalletControlSettings } from '@/lib/types';
 
 export interface DailyActivityPoint {
@@ -62,6 +64,19 @@ export interface AdminOverviewData {
   walletSettings?: WalletControlSettings;
   networkSettings?: NetworkControlSettings;
   activeWalletNetworks?: { BEP20: boolean; TRC20: boolean };
+  referralsSummary?: {
+    isEnabled: boolean;
+    requireKycVerified: boolean;
+    autoApproveRewards: boolean;
+    rewardCents: number;
+    qualifyingUsdt: number;
+    totalInvited: number;
+    pendingRewardsCount: number;
+    pendingUsdFormatted: string;
+    approvedUsdFormatted: string;
+    suspiciousCount: number;
+    schemaReady: boolean;
+  };
   dailyActivity90d?: DailyActivityPoint[];
   dailyStats: Array<{ date: string; usdt: number; count: number; profitLyd: number }>;
   monthlyStats: Array<{ month: string; usdt: number; count: number; profitLyd: number }>;
@@ -86,6 +101,7 @@ interface AdminOverviewSectionProps {
   canEditRates: boolean;
   canManageNetworks: boolean;
   canViewOrders: boolean;
+  canManageReferrals?: boolean;
   togglingField:
     | 'buy_enabled'
     | 'sell_enabled'
@@ -94,6 +110,7 @@ interface AdminOverviewSectionProps {
     | 'bep20_enabled'
     | 'trc20_enabled'
     | 'default_network'
+    | 'referral_enabled'
     | null;
   toggleFeedback: { type: 'ok' | 'err'; text: string } | null;
   onToggleTrade: (field: 'buy_enabled' | 'sell_enabled', nextValue: boolean) => Promise<void>;
@@ -105,8 +122,10 @@ interface AdminOverviewSectionProps {
     patch: Partial<Pick<NetworkControlSettings, 'bep20_enabled' | 'trc20_enabled' | 'default_network'>>,
     field: 'bep20_enabled' | 'trc20_enabled' | 'default_network'
   ) => Promise<void>;
+  onToggleReferralEnabled?: (nextValue: boolean) => Promise<void>;
   onViewAllOrders: () => void;
   onViewWalletTopups?: () => void;
+  onViewReferrals?: () => void;
   onInspectOrder: (orderId: string) => void;
 }
 
@@ -204,13 +223,16 @@ export function AdminOverviewSection({
   canEditRates,
   canManageNetworks,
   canViewOrders,
+  canManageReferrals = false,
   togglingField,
   toggleFeedback,
   onToggleTrade,
   onToggleWalletSetting,
   onToggleNetwork,
+  onToggleReferralEnabled,
   onViewAllOrders,
   onViewWalletTopups,
+  onViewReferrals,
   onInspectOrder,
 }: AdminOverviewSectionProps) {
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('7d');
@@ -597,6 +619,94 @@ export function AdminOverviewSection({
               <span>الشراء: {buyEnabled ? 'متاح' : 'موقوف'}</span>
               <span>البيع: {sellEnabled ? 'متاح' : 'موقوف'}</span>
               <span>الشحن: {walletTopupEnabled ? 'متاح' : 'موقوف'}</span>
+            </div>
+          )}
+
+          {/* Referral Program Control Strip */}
+          {canManageReferrals && overview.referralsSummary && (
+            <div className="rounded-xl bg-[#040B1A]/90 border border-[#10F5A6]/30 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
+                    <Gift className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">
+                      برنامج الإحالات والمكافآت
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      ${formatUsdFromCents(overview.referralsSummary.rewardCents)} /{' '}
+                      {overview.referralsSummary.qualifyingUsdt} USDT{' '}
+                      {overview.referralsSummary.requireKycVerified ? '· يشترط توثيق KYC' : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {onToggleReferralEnabled && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={overview.referralsSummary.isEnabled}
+                    aria-label="تشغيل أو إيقاف برنامج الإحالات"
+                    disabled={togglingField !== null}
+                    onClick={() =>
+                      void onToggleReferralEnabled(!overview.referralsSummary!.isEnabled)
+                    }
+                    dir="ltr"
+                    className={`relative w-12 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 disabled:opacity-60 cursor-pointer ${
+                      overview.referralsSummary.isEnabled ? 'bg-[#0FB981]' : 'bg-slate-600/80'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full bg-white shadow transition-transform flex items-center justify-center ${
+                        overview.referralsSummary.isEnabled ? 'translate-x-6' : 'translate-x-0'
+                      }`}
+                    >
+                      {togglingField === 'referral_enabled' && (
+                        <Loader2 className="w-3 h-3 animate-spin text-slate-700" />
+                      )}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {!overview.referralsSummary.schemaReady && (
+                <div className="rounded-lg bg-amber-500/15 border border-amber-400/35 px-2.5 py-2 text-[10px] text-amber-200 font-bold leading-relaxed">
+                  ملاحظة Supabase: شغّل ملف الترحيل <code>006_referral_program.sql</code> في SQL Editor لحفظ تغييرات الإحالات.
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
+                <div className="rounded-lg bg-[#081226] border border-white/10 py-1.5 px-2">
+                  <div className="text-slate-400">المدعوون</div>
+                  <div className="text-xs font-extrabold text-white tabular-nums mt-0.5">
+                    {overview.referralsSummary.totalInvited}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#081226] border border-white/10 py-1.5 px-2">
+                  <div className="text-slate-400">مكافآت معلقة</div>
+                  <div className="text-xs font-extrabold text-amber-300 tabular-nums mt-0.5">
+                    {overview.referralsSummary.pendingRewardsCount} (${overview.referralsSummary.pendingUsdFormatted})
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#081226] border border-white/10 py-1.5 px-2">
+                  <div className="text-slate-400">معتمد</div>
+                  <div className="text-xs font-extrabold text-[#10F5A6] tabular-nums mt-0.5" dir="ltr">
+                    ${overview.referralsSummary.approvedUsdFormatted}
+                  </div>
+                </div>
+              </div>
+
+              {onViewReferrals && (
+                <button
+                  type="button"
+                  onClick={onViewReferrals}
+                  className="w-full py-2 px-3 rounded-xl bg-[#10F5A6]/15 hover:bg-[#10F5A6]/25 border border-[#10F5A6]/40 text-[#10F5A6] text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Gift className="w-3.5 h-3.5" />
+                  <span>فتح لوحة التحكم بالإحالات والمكافآت</span>
+                </button>
+              )}
             </div>
           )}
         </section>
