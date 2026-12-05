@@ -150,15 +150,15 @@ export default async function StatsPage() {
         <div className="flex flex-wrap gap-2.5 pt-1">
           <Link
             href="/orders"
-            className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-xs font-bold text-white hover:border-[#10F5A6]/40 transition"
+            className="min-h-[44px] h-auto px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-xs font-bold text-white hover:border-[#F5B731]/40 inline-flex items-center justify-center overflow-hidden transition"
           >
             عرض سجل عملياتي الكامل
           </Link>
           <Link
-            href="/buy"
-            className="px-4 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 text-xs font-extrabold hover:bg-emerald-400 transition"
+            href="/platforms"
+            className="min-h-[44px] h-auto px-4 py-2.5 rounded-xl tl-gold-btn text-xs font-extrabold inline-flex items-center justify-center overflow-hidden transition"
           >
-            بدء طلب شراء جديد
+            شحن حساب تداول جديد
           </Link>
         </div>
       </div>

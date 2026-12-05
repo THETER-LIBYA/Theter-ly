@@ -80,8 +80,8 @@ export default async function HowItWorksPage() {
                     <ArrowDown className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-extrabold text-white">مسار شراء USDT</h2>
-                    <p className="text-[11px] text-[#10F5A6]">من الحساب المصرفي إلى محفظتك</p>
+                    <h2 className="text-base font-extrabold text-white">مسار شحن حساب التداول</h2>
+                    <p className="text-[11px] text-[#F5B731]">من محفظتك الليبية إلى منصة التداول</p>
                   </div>
                 </div>
                 <CreditCard className="w-5 h-5 text-slate-500" />
@@ -90,7 +90,7 @@ export default async function HowItWorksPage() {
               <div className="space-y-3">
                 {BUY_STEPS.map((item) => (
                   <div key={item.step} className="flex items-start gap-3 rounded-xl bg-[#0B1730] border border-white/5 p-3">
-                    <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-[#10F5A6] font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="w-7 h-7 rounded-lg bg-[#F5B731]/15 text-[#F5B731] font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
                       {item.step}
                     </span>
                     <div>
@@ -102,10 +102,10 @@ export default async function HowItWorksPage() {
               </div>
 
               <Link
-                href="/buy"
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#0CD494] to-[#059669] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg hover:brightness-105 transition"
+                href="/platforms"
+                className="w-full min-h-[44px] h-auto py-3 px-4 rounded-xl tl-gold-btn font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg hover:brightness-105 overflow-hidden transition"
               >
-                <span>بدء طلب شراء USDT الآن</span>
+                <span>اختر منصة التداول وابدأ الشحن</span>
               </Link>
             </div>
 
@@ -116,7 +116,7 @@ export default async function HowItWorksPage() {
                     <ArrowUpRight className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-extrabold text-white">مسار بيع USDT</h2>
+                    <h2 className="text-base font-extrabold text-white">مسار سحب الأرباح (بيع USDT)</h2>
                     <p className="text-[11px] text-sky-300">من محفظة BEP20 أو TRC20 إلى حسابك الليبي</p>
                   </div>
                 </div>
@@ -139,9 +139,9 @@ export default async function HowItWorksPage() {
 
               <Link
                 href="/sell"
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg hover:brightness-105 transition"
+                className="w-full min-h-[44px] h-auto py-3 px-4 rounded-xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg hover:brightness-105 overflow-hidden transition"
               >
-                <span>بدء طلب بيع USDT الآن</span>
+                <span>بدء طلب سحب أرباح الآن</span>
               </Link>
             </div>
           </div>

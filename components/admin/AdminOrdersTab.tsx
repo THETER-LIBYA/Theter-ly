@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
+import { parsePlatformOrderMeta } from '@/lib/platforms';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
 import type { Order, OrderStatus, PaymentAccount, PlatformWallet, User } from '@/lib/types';
 import { AdminDocumentViewerModal, type ViewerDocument } from './AdminDocumentViewerModal';
@@ -122,6 +123,7 @@ export function AdminOrdersTab({
           ) : (
             filtered.map((o) => {
               const statusLabel = STATUS_OPTS.find((s) => s.value === o.status)?.label || o.status;
+              const orderMeta = parsePlatformOrderMeta(o);
               return (
                 <button
                   key={o.id}
@@ -134,7 +136,7 @@ export function AdminOrdersTab({
                   }`}
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                    <div className="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
                           o.type === 'buy'
@@ -142,17 +144,23 @@ export function AdminOrdersTab({
                             : 'bg-sky-500/15 text-sky-300'
                         }`}
                       >
-                        {o.type === 'buy' ? 'شراء' : 'بيع'}
+                        {o.type === 'buy'
+                          ? orderMeta.platformName
+                            ? `شحن ${orderMeta.platformName}`
+                            : 'شحن تداول'
+                          : 'بيع'}
                       </span>
                       <span className="font-mono text-slate-200">#{o.order_number}</span>
                       <span
                         className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
-                          o.network === 'BEP20'
-                            ? 'bg-amber-500/15 text-amber-300'
-                            : 'bg-emerald-500/15 text-[#10F5A6]'
+                          o.network === 'UID'
+                            ? 'bg-amber-400/20 text-[#F5B731]'
+                            : o.network === 'BEP20'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-emerald-500/15 text-[#10F5A6]'
                         }`}
                       >
-                        {o.network === 'BEP20' ? 'BEP20' : 'TRC20'}
+                        {o.network === 'UID' ? 'UID' : o.network === 'BEP20' ? 'BEP20' : 'TRC20'}
                       </span>
                       <span className="text-[10px] text-slate-400 font-normal">{statusLabel}</span>
                     </div>
@@ -322,6 +330,7 @@ function OrderReviewForm({
     }
   };
 
+  const selectedOrderMeta = parsePlatformOrderMeta(selectedOrder);
   const kycBadge =
     selectedOrder.user?.kyc_status === 'verified'
       ? { label: 'موثق بالكامل', cls: 'bg-emerald-500/15 border-[#10F5A6]/30 text-[#10F5A6]' }
@@ -348,7 +357,11 @@ function OrderReviewForm({
                     : 'bg-sky-500/15 text-sky-300'
                 }`}
               >
-                {selectedOrder.type === 'buy' ? 'طلب شراء USDT' : 'طلب بيع USDT'}
+                {selectedOrder.type === 'buy'
+                  ? selectedOrderMeta.platformName
+                    ? `شحن حساب ${selectedOrderMeta.platformName}`
+                    : 'طلب شحن / شراء USDT'
+                  : 'طلب بيع USDT'}
               </span>
               <h3 className="text-sm sm:text-base font-extrabold text-white font-mono">
                 #{selectedOrder.order_number}
@@ -399,10 +412,23 @@ function OrderReviewForm({
                   </span>
                 </div>
 
-                {selectedOrder.customer_wallet_address && (
+                {selectedOrderMeta.platformName && (
+                  <div className="rounded-xl bg-[#040B1A] border border-amber-400/30 p-3 flex items-center justify-between gap-2">
+                    <span className="text-slate-300 font-semibold">المنصة المطلوب شحنها:</span>
+                    <span className="font-extrabold text-[#F5B731]">
+                      {selectedOrderMeta.platformName} ({selectedOrderMeta.networkLabel})
+                    </span>
+                  </div>
+                )}
+
+                {selectedOrderMeta.destinationValue && (
                   <CopyableValue
-                    label={`محفظة الاستلام (${selectedOrder.network === 'BEP20' ? 'BNB BEP20' : 'TRON TRC20'})`}
-                    value={selectedOrder.customer_wallet_address}
+                    label={
+                      selectedOrderMeta.deliveryMode === 'uid'
+                        ? `معرّف الحساب المطلوب شحنه (${selectedOrderMeta.platformName || 'UID'})`
+                        : `محفظة الاستلام (${selectedOrderMeta.networkLabel})`
+                    }
+                    value={selectedOrderMeta.destinationValue}
                     mono
                     accent="text-[#10F5A6]"
                   />
@@ -433,8 +459,12 @@ function OrderReviewForm({
                 </div>
 
                 <div className="rounded-xl bg-[#040B1A] border border-white/10 p-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">المصرف المرسِل</div>
-                  <div className="font-bold text-white">{selectedOrder.sender_bank || '—'}</div>
+                  <div className="text-[11px] text-slate-400">المصرف / المنصة</div>
+                  <div className="font-bold text-white">
+                    {selectedOrderMeta.platformName
+                      ? `${selectedOrderMeta.rawSenderBank || 'تحويل'} · ${selectedOrderMeta.platformName}`
+                      : selectedOrder.sender_bank || '—'}
+                  </div>
                 </div>
 
                 {selectedOrder.transfer_reference && (
@@ -445,10 +475,14 @@ function OrderReviewForm({
                   />
                 )}
 
-                {selectedOrder.customer_wallet_address && (
+                {selectedOrderMeta.destinationValue && (
                   <CopyableValue
-                    label={`محفظة الاستلام (${selectedOrder.network === 'BEP20' ? 'BNB BEP20' : 'TRON TRC20'})`}
-                    value={selectedOrder.customer_wallet_address}
+                    label={
+                      selectedOrderMeta.deliveryMode === 'uid'
+                        ? `معرّف الحساب (${selectedOrderMeta.platformName || 'UID'})`
+                        : `محفظة الاستلام (${selectedOrderMeta.networkLabel})`
+                    }
+                    value={selectedOrderMeta.destinationValue}
                     mono
                     accent="text-[#10F5A6]"
                   />

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { notifyAllAdmins } from '@/lib/push';
 import { isValidTxHash, isValidWalletAddressForNetwork, sanitizeUrl, verifyOrigin } from '@/lib/security';
 import type { CryptoNetwork } from '@/lib/types';
+import { encodeDestinationValue, isValidAccountUid, parsePlatformOrderMeta } from '@/lib/platforms';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
 
 export async function GET(
@@ -61,6 +62,7 @@ export async function PATCH(
   const body = (await req.json()) as Record<string, string | undefined>;
   const patch: Partial<typeof order> = { status: 'pending_review' };
   const orderNet: CryptoNetwork = order.network === 'BEP20' ? 'BEP20' : 'TRC20';
+  const parsedPlatform = parsePlatformOrderMeta(order);
 
   if (order.type === 'buy') {
     const walletMeta = await db.getWalletOrderMeta(order.id);
@@ -79,18 +81,28 @@ export async function PATCH(
       }
     }
     if (body.customerWalletAddress) {
-      if (!isValidWalletAddressForNetwork(body.customerWalletAddress, orderNet)) {
-        return NextResponse.json(
-          {
-            error:
-              orderNet === 'BEP20'
-                ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يبدأ بـ 0x'
-                : 'عنوان محفظة TRON (TRC20) غير صالح — يبدأ بحرف T',
-          },
-          { status: 400 }
-        );
+      if (parsedPlatform.deliveryMode === 'uid') {
+        if (!isValidAccountUid(body.customerWalletAddress)) {
+          return NextResponse.json(
+            { error: 'معرّف الحساب (UID) غير صالح — يرجى التحقق والمحاولة مجدداً' },
+            { status: 400 }
+          );
+        }
+        patch.customer_wallet_address = encodeDestinationValue('uid', body.customerWalletAddress);
+      } else {
+        if (!isValidWalletAddressForNetwork(body.customerWalletAddress, orderNet)) {
+          return NextResponse.json(
+            {
+              error:
+                orderNet === 'BEP20'
+                  ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يبدأ بـ 0x'
+                  : 'عنوان محفظة TRON (TRC20) غير صالح — يبدأ بحرف T',
+            },
+            { status: 400 }
+          );
+        }
+        patch.customer_wallet_address = body.customerWalletAddress.trim();
       }
-      patch.customer_wallet_address = body.customerWalletAddress.trim();
     }
   } else {
     if (body.txHash) {

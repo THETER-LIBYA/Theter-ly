@@ -1,14 +1,26 @@
 'use client';
 
 import React, { useState } from 'react';
-import { AlertTriangle, Check, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  CandlestickChart,
+  Check,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
+import { TRADING_PLATFORM_CATEGORY_LABELS } from '@/lib/platforms';
 import type {
   CryptoNetwork,
   ExchangeRates,
   NetworkControlSettings,
   PaymentAccount,
+  PlatformDeliveryMode,
   PlatformWallet,
+  TradingPlatform,
+  TradingPlatformCategory,
   WalletControlSettings,
 } from '@/lib/types';
 
@@ -422,6 +434,7 @@ function RatesEditorBody({
 export function AdminPaymentsWalletsTab({
   accounts,
   wallets,
+  platforms = [],
   networkSettings,
   canManageNetworks = true,
   onToggleNetwork,
@@ -429,6 +442,7 @@ export function AdminPaymentsWalletsTab({
 }: {
   accounts: PaymentAccount[];
   wallets: PlatformWallet[];
+  platforms?: TradingPlatform[];
   networkSettings?: NetworkControlSettings | null;
   canManageNetworks?: boolean;
   onToggleNetwork?: (
@@ -455,6 +469,20 @@ export function AdminPaymentsWalletsTab({
     is_active: true,
   });
 
+  const [newPlatform, setNewPlatform] = useState({
+    name: '',
+    name_ar: '',
+    category: 'forex' as TradingPlatformCategory,
+    subtitle_ar: 'منصة تداول عالمية مدعومة للشحن الفوري',
+    brand_color: '#F5B731',
+    default_delivery_mode: 'wallet' as PlatformDeliveryMode,
+    supports_wallet: true,
+    supports_uid: true,
+    uid_label_ar: '',
+  });
+  const [savingPlatformId, setSavingPlatformId] = useState<string | null>(null);
+  const [confirmDeletePlatformId, setConfirmDeletePlatformId] = useState<string | null>(null);
+
   const [savingNetField, setSavingNetField] = useState<
     'bep20_enabled' | 'trc20_enabled' | 'default_network' | null
   >(null);
@@ -466,6 +494,98 @@ export function AdminPaymentsWalletsTab({
   const [deletingWalletId, setDeletingWalletId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  const addPlatform = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await fetch('/api/admin/platforms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newPlatform,
+          name_ar: newPlatform.name_ar.trim() || `منصة ${newPlatform.name.trim()}`,
+          uid_label_ar:
+            newPlatform.uid_label_ar.trim() || `معرّف الحساب (${newPlatform.name.trim()} UID)`,
+          is_active: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErr(data.error || 'تعذر إضافة منصة التداول');
+        return;
+      }
+      setNewPlatform({
+        name: '',
+        name_ar: '',
+        category: 'forex',
+        subtitle_ar: 'منصة تداول عالمية مدعومة للشحن الفوري',
+        brand_color: '#F5B731',
+        default_delivery_mode: 'wallet',
+        supports_wallet: true,
+        supports_uid: true,
+        uid_label_ar: '',
+      });
+      setMsg('تمت إضافة منصة التداول بنجاح وستظهر للعملاء مباشرة.');
+      onReload();
+    } catch {
+      setErr('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patchPlatform = async (
+    plat: TradingPlatform,
+    patch: Partial<Pick<TradingPlatform, 'is_active' | 'supports_wallet' | 'supports_uid' | 'default_delivery_mode'>>
+  ) => {
+    setErr('');
+    setMsg('');
+    setSavingPlatformId(plat.id);
+    try {
+      const res = await fetch('/api/admin/platforms', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: plat.id, ...patch }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErr(data.error || 'تعذر تحديث إعدادات المنصة');
+        return;
+      }
+      setMsg(`تم تحديث إعدادات منصة ${plat.name} بنجاح.`);
+      onReload();
+    } catch {
+      setErr('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setSavingPlatformId(null);
+    }
+  };
+
+  const deletePlatform = async (id: string) => {
+    setErr('');
+    setMsg('');
+    setSavingPlatformId(id);
+    try {
+      const res = await fetch(`/api/admin/platforms?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setErr(data.error || 'تعذر حذف المنصة');
+        return;
+      }
+      setConfirmDeletePlatformId(null);
+      setMsg('تم حذف منصة التداول بنجاح.');
+      onReload();
+    } catch {
+      setErr('حدث خطأ أثناء حذف المنصة');
+    } finally {
+      setSavingPlatformId(null);
+    }
+  };
 
   const addAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1064,6 +1184,421 @@ export function AdminPaymentsWalletsTab({
           </button>
         </form>
       </div>
+
+      {/* Supported Trading Platforms Management (Crypto + Forex) */}
+      <div className="tl-glass-card rounded-2xl p-5 space-y-4 border border-[#F5B731]/30">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#F5B731]/15 border border-[#F5B731]/40 flex items-center justify-center text-[#F5B731]">
+              <CandlestickChart className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-white">
+                إدارة منصات التداول المدعومة ({platforms.length})
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                أضف منصات كريبتو أو فوركس جديدة، وعدّل بياناتها وخيارات الشحن (عنوان المحفظة / معرّف الحساب UID)
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <TradingPlatformsAdminList
+          platforms={platforms}
+          savingPlatformId={savingPlatformId}
+          confirmDeletePlatformId={confirmDeletePlatformId}
+          setConfirmDeletePlatformId={setConfirmDeletePlatformId}
+          onPatchPlatform={patchPlatform}
+          onDeletePlatform={deletePlatform}
+          onSaved={(message) => {
+            setMsg(message);
+            setErr('');
+            onReload();
+          }}
+          onError={(errorMessage) => {
+            setErr(errorMessage);
+            setMsg('');
+          }}
+        />
+
+        <form
+          onSubmit={addPlatform}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-white/10 text-xs"
+        >
+          <input
+            type="text"
+            required
+            dir="ltr"
+            value={newPlatform.name}
+            onChange={(e) => setNewPlatform({ ...newPlatform, name: e.target.value })}
+            placeholder="اسم المنصة بالإنجليزية (مثال: Pepperstone)"
+            className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
+          />
+          <input
+            type="text"
+            value={newPlatform.name_ar}
+            onChange={(e) => setNewPlatform({ ...newPlatform, name_ar: e.target.value })}
+            placeholder="الاسم بالعربية (مثال: شركة Pepperstone)"
+            className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
+          />
+          <select
+            value={newPlatform.category}
+            onChange={(e) =>
+              setNewPlatform({
+                ...newPlatform,
+                category: e.target.value as TradingPlatformCategory,
+                default_delivery_mode: e.target.value === 'crypto' ? 'uid' : 'wallet',
+              })
+            }
+            className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white font-bold"
+          >
+            <option value="crypto">منصة عملات رقمية (Crypto)</option>
+            <option value="forex">منصة فوركس (Forex)</option>
+            <option value="other">منصة تداول أخرى</option>
+          </select>
+          <select
+            value={newPlatform.default_delivery_mode}
+            onChange={(e) =>
+              setNewPlatform({
+                ...newPlatform,
+                default_delivery_mode: e.target.value as PlatformDeliveryMode,
+              })
+            }
+            className="rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
+          >
+            <option value="wallet">الوضع الافتراضي: عنوان محفظة</option>
+            <option value="uid">الوضع الافتراضي: معرّف حساب (UID)</option>
+          </select>
+          <input
+            type="text"
+            value={newPlatform.subtitle_ar}
+            onChange={(e) => setNewPlatform({ ...newPlatform, subtitle_ar: e.target.value })}
+            placeholder="وصف مختصر للمنصة"
+            className="sm:col-span-2 rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
+          />
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={newPlatform.uid_label_ar}
+              onChange={(e) => setNewPlatform({ ...newPlatform, uid_label_ar: e.target.value })}
+              placeholder="تسمية حقل المعرّف (اختياري)"
+              className="flex-1 min-w-0 rounded-xl bg-[#071124] border border-white/15 px-3 py-2 text-white"
+            />
+            <input
+              type="color"
+              aria-label="لون العلامة"
+              value={newPlatform.brand_color}
+              onChange={(e) => setNewPlatform({ ...newPlatform, brand_color: e.target.value })}
+              className="w-10 h-9 rounded-lg bg-[#071124] border border-white/15 p-0.5 cursor-pointer shrink-0"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={busy}
+            className="min-h-[40px] rounded-xl bg-[#F5B731] hover:brightness-105 text-[#071022] font-extrabold px-4 py-2 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>إضافة منصة تداول</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function TradingPlatformsAdminList({
+  platforms,
+  savingPlatformId,
+  confirmDeletePlatformId,
+  setConfirmDeletePlatformId,
+  onPatchPlatform,
+  onDeletePlatform,
+  onSaved,
+  onError,
+}: {
+  platforms: TradingPlatform[];
+  savingPlatformId: string | null;
+  confirmDeletePlatformId: string | null;
+  setConfirmDeletePlatformId: (id: string | null) => void;
+  onPatchPlatform: (
+    plat: TradingPlatform,
+    patch: Partial<Pick<TradingPlatform, 'is_active' | 'supports_wallet' | 'supports_uid' | 'default_delivery_mode'>>
+  ) => Promise<void>;
+  onDeletePlatform: (id: string) => Promise<void>;
+  onSaved: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    name: string;
+    name_ar: string;
+    subtitle_ar: string;
+    category: TradingPlatformCategory;
+    brand_color: string;
+    uid_label_ar: string;
+    display_order: number;
+  }>({
+    name: '',
+    name_ar: '',
+    subtitle_ar: '',
+    category: 'crypto',
+    brand_color: '#F5B731',
+    uid_label_ar: '',
+    display_order: 1,
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const startEdit = (plat: TradingPlatform) => {
+    setEditingId(plat.id);
+    setEditDraft({
+      name: plat.name,
+      name_ar: plat.name_ar,
+      subtitle_ar: plat.subtitle_ar,
+      category: plat.category,
+      brand_color: plat.brand_color || '#F5B731',
+      uid_label_ar: plat.uid_label_ar,
+      display_order: plat.display_order,
+    });
+  };
+
+  const submitEdit = async (platId: string) => {
+    if (!editDraft.name.trim()) {
+      onError('اسم المنصة مطلوب');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await fetch('/api/admin/platforms', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: platId,
+          name: editDraft.name.trim(),
+          name_ar: editDraft.name_ar.trim(),
+          subtitle_ar: editDraft.subtitle_ar.trim(),
+          category: editDraft.category,
+          brand_color: editDraft.brand_color,
+          uid_label_ar: editDraft.uid_label_ar.trim(),
+          display_order: Number(editDraft.display_order) || 1,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        onError(data.error || 'تعذر حفظ تعديلات المنصة');
+        return;
+      }
+      setEditingId(null);
+      onSaved(`تم حفظ تعديلات منصة ${editDraft.name.trim()} بنجاح.`);
+    } catch {
+      onError('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  if (platforms.length === 0) {
+    return <p className="text-xs text-slate-400 py-4 text-center">لا توجد منصات مسجلة حالياً.</p>;
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {platforms.map((plat) => (
+        <div
+          key={plat.id}
+          className={`rounded-2xl bg-[#071124] border p-3.5 text-xs space-y-2.5 ${
+            plat.is_active ? 'border-[#F5B731]/35' : 'border-white/10 opacity-75'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                style={{ backgroundColor: plat.brand_color }}
+                className="w-3 h-3 rounded-full shrink-0"
+              />
+              <span className="font-extrabold text-white font-[family-name:var(--font-latin)] truncate">
+                {plat.name}
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-slate-300 shrink-0">
+                {TRADING_PLATFORM_CATEGORY_LABELS[plat.category]}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={savingPlatformId === plat.id}
+              onClick={() => void onPatchPlatform(plat, { is_active: !plat.is_active })}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer shrink-0 ${
+                plat.is_active
+                  ? 'bg-emerald-500/20 text-[#10F5A6]'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              {plat.is_active ? 'مفعّلة' : 'معطّلة'}
+            </button>
+          </div>
+
+          {editingId === plat.id ? (
+            <div className="space-y-2 rounded-xl bg-[#0B1730] border border-[#F5B731]/35 p-3">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editDraft.name}
+                  onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                  placeholder="الاسم الإنجليزي"
+                  className="rounded-lg bg-[#071124] border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={editDraft.name_ar}
+                  onChange={(e) => setEditDraft({ ...editDraft, name_ar: e.target.value })}
+                  placeholder="الاسم العربي"
+                  className="rounded-lg bg-[#071124] border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                />
+              </div>
+              <input
+                type="text"
+                value={editDraft.subtitle_ar}
+                onChange={(e) => setEditDraft({ ...editDraft, subtitle_ar: e.target.value })}
+                placeholder="الوصف المختصر"
+                className="w-full rounded-lg bg-[#071124] border border-white/15 px-2.5 py-1.5 text-xs text-white"
+              />
+              <div className="grid grid-cols-3 gap-2">
+                <select
+                  value={editDraft.category}
+                  onChange={(e) =>
+                    setEditDraft({
+                      ...editDraft,
+                      category: e.target.value as TradingPlatformCategory,
+                    })
+                  }
+                  className="rounded-lg bg-[#071124] border border-white/15 px-2 py-1.5 text-xs text-white"
+                >
+                  <option value="crypto">كريبتو</option>
+                  <option value="forex">فوركس</option>
+                  <option value="other">أخرى</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  dir="ltr"
+                  value={editDraft.display_order}
+                  onChange={(e) =>
+                    setEditDraft({ ...editDraft, display_order: Number(e.target.value) })
+                  }
+                  title="ترتيب العرض"
+                  className="rounded-lg bg-[#071124] border border-white/15 px-2 py-1.5 text-xs text-white tabular-nums"
+                />
+                <input
+                  type="color"
+                  value={editDraft.brand_color}
+                  onChange={(e) => setEditDraft({ ...editDraft, brand_color: e.target.value })}
+                  className="w-full h-8 rounded-lg bg-[#071124] border border-white/15 p-0.5 cursor-pointer"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => void submitEdit(plat.id)}
+                  className="flex-1 py-1.5 rounded-lg bg-[#F5B731] text-[#071022] font-extrabold text-xs cursor-pointer"
+                >
+                  {savingEdit ? 'جاري الحفظ...' : 'حفظ التعديلات'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  className="px-3 py-1.5 rounded-lg bg-white/10 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 truncate">{plat.subtitle_ar}</p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <button
+              type="button"
+              disabled={savingPlatformId === plat.id}
+              onClick={() =>
+                void onPatchPlatform(plat, { supports_wallet: !plat.supports_wallet })
+              }
+              className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${
+                plat.supports_wallet
+                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                  : 'bg-white/5 border-white/10 text-slate-500'
+              }`}
+            >
+              عنوان المحفظة: {plat.supports_wallet ? 'نعم' : 'لا'}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingPlatformId === plat.id}
+              onClick={() => void onPatchPlatform(plat, { supports_uid: !plat.supports_uid })}
+              className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${
+                plat.supports_uid
+                  ? 'bg-[#F5B731]/15 border-[#F5B731]/40 text-[#F5B731]'
+                  : 'bg-white/5 border-white/10 text-slate-500'
+              }`}
+            >
+              معرّف UID: {plat.supports_uid ? 'نعم' : 'لا'}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingPlatformId === plat.id}
+              onClick={() =>
+                void onPatchPlatform(plat, {
+                  default_delivery_mode:
+                    plat.default_delivery_mode === 'uid' ? 'wallet' : 'uid',
+                })
+              }
+              className="px-2 py-1 rounded-lg bg-white/5 border border-white/15 text-slate-200 font-bold cursor-pointer"
+            >
+              الافتراضي: {plat.default_delivery_mode === 'uid' ? 'UID' : 'محفظة'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (editingId === plat.id ? setEditingId(null) : startEdit(plat))}
+              className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-bold cursor-pointer"
+            >
+              {editingId === plat.id ? 'إغلاق' : 'تعديل'}
+            </button>
+
+            {confirmDeletePlatformId === plat.id ? (
+              <div className="inline-flex items-center gap-1 mr-auto">
+                <button
+                  type="button"
+                  disabled={savingPlatformId === plat.id}
+                  onClick={() => void onDeletePlatform(plat.id)}
+                  className="px-2 py-1 rounded-lg bg-rose-500 text-white font-bold cursor-pointer"
+                >
+                  تأكيد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeletePlatformId(null)}
+                  className="px-2 py-1 rounded-lg bg-white/10 text-slate-300 cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePlatformId(plat.id)}
+                className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 mr-auto cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>حذف</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

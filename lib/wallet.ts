@@ -71,5 +71,11 @@ export function isWalletFundedBuyOrder(order: Order, meta?: WalletOrderMeta | nu
   if (meta?.paid_from_wallet) return true;
   if (order.type !== 'buy') return false;
   if (order.payment_method === 'wallet_lyd') return true;
-  return !order.payment_method && order.sender_bank === 'ZarnixPay Wallet';
+  return (
+    !order.payment_method &&
+    Boolean(
+      order.sender_bank === 'ZarnixPay Wallet' ||
+        order.sender_bank?.startsWith('ZarnixPay Wallet | ')
+    )
+  );
 }

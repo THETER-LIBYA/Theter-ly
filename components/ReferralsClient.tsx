@@ -311,40 +311,42 @@ export function ReferralsClient({ initialData }: { initialData: ReferralDashboar
 
           <div className="border-t border-white/10 pt-2.5 space-y-2">
             <span className="text-[11px] text-slate-400 block">رابط الدعوة المباشر</span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
               <input
                 type="text"
                 readOnly
                 value={data.referralUrl}
                 dir="ltr"
-                className="flex-1 min-w-0 rounded-xl bg-[#040B1A] border border-white/15 px-3 py-2 text-xs text-slate-100 font-mono"
+                className="w-full sm:flex-1 min-w-0 rounded-xl bg-[#040B1A] border border-white/15 px-3 py-2.5 text-xs text-slate-100 font-mono"
               />
-              <button
-                type="button"
-                onClick={() => void handleCopy(data.referralUrl, 'link')}
-                className="px-3.5 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 hover:bg-emerald-400 transition shrink-0 cursor-pointer"
-              >
-                {copiedType === 'link' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>نُسخ</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>نسخ</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleShare()}
-                aria-label="مشاركة الرابط"
-                className="px-3.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-xs inline-flex items-center gap-1.5 hover:bg-sky-500/30 transition shrink-0 cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">مشاركة</span>
-              </button>
+              <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(data.referralUrl, 'link')}
+                  className="flex-1 sm:flex-initial min-h-[42px] h-auto px-3.5 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-emerald-400 transition shrink-0 overflow-hidden cursor-pointer"
+                >
+                  {copiedType === 'link' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>نُسخ</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>نسخ الرابط</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  aria-label="مشاركة الرابط"
+                  className="flex-1 sm:flex-initial min-h-[42px] h-auto px-3.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-sky-500/30 transition shrink-0 overflow-hidden cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>مشاركة</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -453,19 +455,19 @@ export function ReferralsClient({ initialData }: { initialData: ReferralDashboar
               الحد الأدنى للتحويل: <span className="text-slate-200 font-bold">${minWithdrawUsd} USD</span> · يُثبّت سعر الصرف لحظة اعتماد كل مكافأة.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={!canTransfer || transferring}
               onClick={() => void handleTransferToWallet()}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[44px] h-auto px-4 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed min-w-0 overflow-hidden transition cursor-pointer"
             >
               {transferring ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
-                <Wallet className="w-4 h-4" />
+                <Wallet className="w-4 h-4 shrink-0" />
               )}
-              <span>
+              <span className="truncate">
                 {transferring
                   ? 'جاري التحويل...'
                   : canTransfer
@@ -475,7 +477,7 @@ export function ReferralsClient({ initialData }: { initialData: ReferralDashboar
             </button>
             <Link
               href="/wallet"
-              className="min-h-[42px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 inline-flex items-center"
+              className="min-h-[44px] h-auto px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 inline-flex items-center justify-center overflow-hidden"
             >
               المحفظة
             </Link>
@@ -488,7 +490,7 @@ export function ReferralsClient({ initialData }: { initialData: ReferralDashboar
         {[
           { id: 'invited' as const, label: `المدعوون (${data.invitedUsers.length})`, icon: Users },
           { id: 'rewards' as const, label: `المكافآت (${data.rewards.length})`, icon: Gift },
-          { id: 'ledger' as const, label: `السجل المالي (${data.ledger.length})`, icon: History },
+          { id: 'ledger' as const, label: `السجل (${data.ledger.length})`, icon: History },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -497,7 +499,7 @@ export function ReferralsClient({ initialData }: { initialData: ReferralDashboar
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+              className={`min-h-[44px] h-auto px-2 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 border min-w-0 overflow-hidden transition cursor-pointer ${
                 active
                   ? 'bg-[#10F5A6]/15 border-[#10F5A6]/50 text-[#10F5A6]'
                   : 'bg-[#071124] border-white/10 text-slate-300 hover:text-white'

@@ -61,7 +61,7 @@ export default async function HomePage({
       name: brandDisplayName,
       applicationCategory: 'FinanceApplication',
       operatingSystem: 'Android, iOS, Web',
-      description: 'منصة ZarnixPay لشراء وبيع USDT بالدينار الليبي مباشرة عبر LYPay وOnePay وشبكتي BNB (BEP20) وTRON (TRC20).',
+      description: 'منصة ZarnixPay لشحن حسابات التداول في الأسواق العالمية ومنصات العملات الرقمية والفوركس بالدينار الليبي عبر LYPay وOnePay.',
     },
   ];
 
@@ -72,7 +72,10 @@ export default async function HomePage({
   // 1. Unauthenticated -> Guest Preview Dashboard OR Login / Register Screen
   if (!user) {
     if (isGuestMode) {
-      const { rates } = await getOrRefreshRates(false);
+      const [{ rates }, platforms] = await Promise.all([
+        getOrRefreshRates(false),
+        db.listTradingPlatforms(true),
+      ]);
       return (
         <>
           <JsonLd data={schemaData} />
@@ -82,6 +85,7 @@ export default async function HomePage({
             user={null}
             recentOrders={[]}
             unreadNotifications={0}
+            platforms={platforms}
             isGuest
           />
         </>
@@ -122,11 +126,12 @@ export default async function HomePage({
   }
 
   // 3. Authenticated & Onboarded -> Live Rates + User Dashboard
-  const [{ rates }, userOrders, notifs, walletBalance] = await Promise.all([
+  const [{ rates }, userOrders, notifs, walletBalance, platforms] = await Promise.all([
     getOrRefreshRates(false),
     db.listOrders({ userId: user.id, limit: 200 }) as Promise<Order[]>,
     db.listUserNotifications(user.id, 50),
     db.getUserWalletBalance(user.id),
+    db.listTradingPlatforms(true),
   ]);
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
   const dailyLimit = getUserDailyLimitSummary(user, rates, userOrders);
@@ -142,6 +147,7 @@ export default async function HomePage({
         unreadNotifications={unreadNotifications}
         dailyLimit={dailyLimit}
         walletBalanceLyd={walletBalance.balance_lyd}
+        platforms={platforms}
       />
     </>
   );

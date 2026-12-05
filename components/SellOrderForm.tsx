@@ -194,12 +194,12 @@ export function SellOrderForm({
     <div className="max-w-2xl mx-auto space-y-4">
       <div className="tl-sell-card rounded-3xl p-5 flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-extrabold text-white">بيع USDT مباشر</h1>
-          <p className="text-xs text-sky-50 mt-1">
-            أرسل USDT عبر الشبكة المتاحة (BNB BEP20 أو TRON TRC20) واستلم المقابل بالدينار في حسابك المصرفي
+          <h1 className="text-xl font-extrabold text-white">سحب الأرباح وبيع USDT</h1>
+          <p className="text-xs text-emerald-100/90 mt-1">
+            اسحب أرباحك أو رصيد USDT من منصات التداول عبر BEP20 أو TRC20 واستلم المقابل بالدينار في حسابك المصرفي
           </p>
         </div>
-        <div className="w-12 h-12 rounded-2xl bg-white text-[#0043BD] flex items-center justify-center shrink-0 shadow-lg">
+        <div className="w-12 h-12 rounded-2xl bg-[#10F5A6] text-[#071022] flex items-center justify-center shrink-0 shadow-lg">
           <ArrowUpRight className="w-6 h-6 stroke-[2.5]" />
         </div>
       </div>
@@ -341,19 +341,19 @@ export function SellOrderForm({
                       const nextW = wallets.find((w) => w.network === 'BEP20');
                       setSelectedWalletId(nextW?.id || '');
                     }}
-                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                    className={`min-h-[60px] h-auto rounded-2xl p-3 border text-right overflow-hidden transition cursor-pointer ${
                       network === 'BEP20'
                         ? 'bg-amber-500/15 border-amber-400 text-white'
                         : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-xs sm:text-sm font-extrabold">BNB Smart Chain</span>
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#10F5A6]/15 text-[#10F5A6] border border-[#10F5A6]/30">
-                        موصى بها · رسوم شبه مجانية
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#10F5A6]/15 text-[#10F5A6] border border-[#10F5A6]/30 shrink-0">
+                        موصى بها · رسوم أقل
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono truncate" dir="ltr">
                       BEP20 · العنوان يبدأ بـ 0x
                     </div>
                   </button>
@@ -367,19 +367,19 @@ export function SellOrderForm({
                       const nextW = wallets.find((w) => w.network === 'TRC20');
                       setSelectedWalletId(nextW?.id || '');
                     }}
-                    className={`rounded-2xl p-3 border text-right transition cursor-pointer ${
+                    className={`min-h-[60px] h-auto rounded-2xl p-3 border text-right overflow-hidden transition cursor-pointer ${
                       network === 'TRC20'
                         ? 'bg-emerald-500/15 border-[#10F5A6] text-white'
                         : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-xs sm:text-sm font-extrabold">TRON Network</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/10 text-slate-300">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/10 text-slate-300 shrink-0">
                         TRC20
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-1 font-mono" dir="ltr">
+                    <div className="text-[11px] text-slate-400 mt-1 font-mono truncate" dir="ltr">
                       TRC20 · العنوان يبدأ بحرف T
                     </div>
                   </button>
@@ -548,15 +548,15 @@ export function SellOrderForm({
         <button
           type="submit"
           disabled={submitting || !liveRates.sell_enabled || noNetworksEnabled || !activeWallet}
-          className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-xl hover:brightness-105 disabled:opacity-60 transition cursor-pointer"
+          className="w-full min-h-[54px] h-auto px-4 py-3.5 rounded-2xl bg-gradient-to-r from-[#0E8BFF] to-[#0043BD] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-xl hover:brightness-105 disabled:opacity-60 overflow-hidden transition cursor-pointer"
         >
           {submitting ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              <span>جاري إرسال طلب البيع...</span>
+              <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+              <span>جاري إرسال طلب السحب...</span>
             </>
           ) : (
-            <span>إرسال طلب البيع للمراجعة الإدارية</span>
+            <span>إرسال طلب سحب الأرباح للمراجعة</span>
           )}
         </button>
       </form>

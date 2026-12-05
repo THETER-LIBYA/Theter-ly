@@ -6,6 +6,11 @@ import { getUserDailyLimitSummary } from '@/lib/limits';
 import { dispatchNotification, notifyAllAdmins } from '@/lib/push';
 import { isValidWalletAddressForNetwork, sanitizeUrl, verifyOrigin } from '@/lib/security';
 import type { CryptoNetwork } from '@/lib/types';
+import {
+  encodeDestinationValue,
+  encodePlatformSenderBank,
+  isValidAccountUid,
+} from '@/lib/platforms';
 import { roundLyd } from '@/lib/wallet';
 
 export async function POST(req: NextRequest) {
@@ -35,17 +40,23 @@ export async function POST(req: NextRequest) {
       receiptUrl?: string;
       customerWalletAddress?: string;
       network?: string;
+      platformId?: string;
+      platformSlug?: string;
+      deliveryMode?: 'wallet' | 'uid';
+      accountUid?: string;
       idempotencyKey?: string;
     };
 
-    const [rates, siteContent, userOrders, walletSettings, walletBalance, networkSettings] = await Promise.all([
-      db.getExchangeRates(),
-      db.getSiteContent(),
-      db.listOrders({ userId: user.id, limit: 200 }),
-      db.getWalletControlSettings(),
-      db.getUserWalletBalance(user.id),
-      db.getNetworkControlSettings(),
-    ]);
+    const [rates, siteContent, userOrders, walletSettings, walletBalance, networkSettings, activePlatforms] =
+      await Promise.all([
+        db.getExchangeRates(),
+        db.getSiteContent(),
+        db.listOrders({ userId: user.id, limit: 200 }),
+        db.getWalletControlSettings(),
+        db.getUserWalletBalance(user.id),
+        db.getNetworkControlSettings(),
+        db.listTradingPlatforms(true),
+      ]);
 
     if (siteContent.maintenance_mode) {
       return NextResponse.json(
@@ -55,19 +66,33 @@ export async function POST(req: NextRequest) {
     }
     if (!rates.buy_enabled) {
       return NextResponse.json(
-        { error: 'خدمة شراء USDT متوقفة مؤقتاً من قبل الإدارة' },
+        { error: 'خدمة شحن حسابات التداول متوقفة مؤقتاً من قبل الإدارة' },
         { status: 403 }
+      );
+    }
+
+    const requestedPlatformKey = (body.platformId || body.platformSlug || '').trim().toLowerCase();
+    const selectedPlatform = requestedPlatformKey
+      ? activePlatforms.find(
+          (p) => p.id.toLowerCase() === requestedPlatformKey || p.slug.toLowerCase() === requestedPlatformKey
+        ) || null
+      : activePlatforms[0] || null;
+
+    if (requestedPlatformKey && !selectedPlatform) {
+      return NextResponse.json(
+        { error: 'منصة التداول المختارة غير متاحة أو تم إيقافها مؤقتاً' },
+        { status: 400 }
       );
     }
 
     const usdtAmount = Number(body.usdtAmount);
     if (!Number.isFinite(usdtAmount) || usdtAmount <= 0) {
-      return NextResponse.json({ error: 'مبلغ USDT غير صالح' }, { status: 400 });
+      return NextResponse.json({ error: 'مبلغ الشحن بـ USDT غير صالح' }, { status: 400 });
     }
     if (usdtAmount < rates.min_order_usdt || usdtAmount > rates.max_order_usdt) {
       return NextResponse.json(
         {
-          error: `الحد المسموح للشراء بين ${rates.min_order_usdt} و ${rates.max_order_usdt} USDT`,
+          error: `الحد المسموح للشحن بين ${rates.min_order_usdt} و ${rates.max_order_usdt} USDT`,
         },
         { status: 400 }
       );
@@ -87,59 +112,96 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!networkSettings.bep20_enabled && !networkSettings.trc20_enabled) {
-      return NextResponse.json(
-        { error: 'جميع شبكات التحويل متوقفة مؤقتاً من قبل الإدارة' },
-        { status: 403 }
-      );
-    }
-
-    const walletAddress = (body.customerWalletAddress || '').trim();
-    const rawNetwork = body.network ? body.network.trim().toUpperCase() : '';
-    let network: CryptoNetwork;
-    if (rawNetwork) {
-      if (rawNetwork !== 'BEP20' && rawNetwork !== 'TRC20') {
+    // Determine Delivery Mode: 'wallet' (BEP20/TRC20 address) OR 'uid' (Platform Account ID / UID)
+    const deliveryMode = body.deliveryMode === 'uid' ? 'uid' : 'wallet';
+    if (selectedPlatform) {
+      if (deliveryMode === 'uid' && !selectedPlatform.supports_uid) {
         return NextResponse.json(
-          { error: 'يرجى اختيار شبكة مدعومة: BNB Smart Chain (BEP20) أو TRON (TRC20)' },
+          { error: `الشحن عبر معرّف الحساب (UID) غير مفعل لمنصة ${selectedPlatform.name}` },
           { status: 400 }
         );
       }
-      network = rawNetwork;
+      if (deliveryMode === 'wallet' && !selectedPlatform.supports_wallet) {
+        return NextResponse.json(
+          { error: `الشحن عبر عنوان المحفظة غير مفعل لمنصة ${selectedPlatform.name}` },
+          { status: 400 }
+        );
+      }
+    }
+
+    let destinationStored = '';
+    let storedNetwork = 'TRC20';
+    let networkLabel = '';
+
+    if (deliveryMode === 'uid') {
+      const cleanUid = (body.accountUid || body.customerWalletAddress || '').trim();
+      if (!isValidAccountUid(cleanUid)) {
+        return NextResponse.json(
+          { error: 'يرجى إدخال معرّف الحساب (UID / Account ID) بشكل صحيح (3 أحرف أو أرقام على الأقل)' },
+          { status: 400 }
+        );
+      }
+      destinationStored = encodeDestinationValue('uid', cleanUid);
+      storedNetwork = 'UID';
+      networkLabel = `معرّف الحساب (${selectedPlatform ? selectedPlatform.name : 'UID'})`;
     } else {
-      network = networkSettings.default_network;
-      if (network === 'BEP20' && !networkSettings.bep20_enabled) network = 'TRC20';
-      if (network === 'TRC20' && !networkSettings.trc20_enabled) network = 'BEP20';
+      if (!networkSettings.bep20_enabled && !networkSettings.trc20_enabled) {
+        return NextResponse.json(
+          { error: 'جميع شبكات التحويل متوقفة مؤقتاً من قبل الإدارة' },
+          { status: 403 }
+        );
+      }
+
+      const walletAddress = (body.customerWalletAddress || '').trim();
+      const rawNetwork = body.network ? body.network.trim().toUpperCase() : '';
+      let network: CryptoNetwork;
+      if (rawNetwork) {
+        if (rawNetwork !== 'BEP20' && rawNetwork !== 'TRC20') {
+          return NextResponse.json(
+            { error: 'يرجى اختيار شبكة مدعومة: BNB Smart Chain (BEP20) أو TRON (TRC20)' },
+            { status: 400 }
+          );
+        }
+        network = rawNetwork;
+      } else {
+        network = networkSettings.default_network;
+        if (network === 'BEP20' && !networkSettings.bep20_enabled) network = 'TRC20';
+        if (network === 'TRC20' && !networkSettings.trc20_enabled) network = 'BEP20';
+      }
+
+      if (network === 'BEP20' && !networkSettings.bep20_enabled) {
+        return NextResponse.json(
+          { error: 'شبكة BNB Smart Chain (BEP20) متوقفة مؤقتاً من قبل الإدارة' },
+          { status: 403 }
+        );
+      }
+      if (network === 'TRC20' && !networkSettings.trc20_enabled) {
+        return NextResponse.json(
+          { error: 'شبكة TRON (TRC20) متوقفة مؤقتاً من قبل الإدارة' },
+          { status: 403 }
+        );
+      }
+
+      if (!isValidWalletAddressForNetwork(walletAddress, network)) {
+        return NextResponse.json(
+          {
+            error:
+              network === 'BEP20'
+                ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يجب أن يبدأ بـ 0x ويتكون من 42 خانة'
+                : 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة',
+          },
+          { status: 400 }
+        );
+      }
+      destinationStored = walletAddress;
+      storedNetwork = network;
+      networkLabel = network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)';
     }
 
-    if (network === 'BEP20' && !networkSettings.bep20_enabled) {
-      return NextResponse.json(
-        { error: 'شبكة BNB Smart Chain (BEP20) متوقفة مؤقتاً من قبل الإدارة' },
-        { status: 403 }
-      );
-    }
-    if (network === 'TRC20' && !networkSettings.trc20_enabled) {
-      return NextResponse.json(
-        { error: 'شبكة TRON (TRC20) متوقفة مؤقتاً من قبل الإدارة' },
-        { status: 403 }
-      );
-    }
-
-    if (!isValidWalletAddressForNetwork(walletAddress, network)) {
-      return NextResponse.json(
-        {
-          error:
-            network === 'BEP20'
-              ? 'عنوان محفظة BNB Smart Chain (BEP20) غير صالح — يجب أن يبدأ بـ 0x ويتكون من 42 خانة'
-              : 'عنوان محفظة TRON (TRC20) غير صالح — يجب أن يبدأ بحرف T ويتكون من 34 خانة',
-        },
-        { status: 400 }
-      );
-    }
-    const networkLabel = network === 'BEP20' ? 'BNB Smart Chain (BEP20)' : 'TRON (TRC20)';
-
-    // Server-authoritative LYD calculation
+    // Server-authoritative LYD calculation using live prices.ly rate + admin margin
     const rateApplied = Number(rates.buy_rate);
     const lydAmount = roundLyd(usdtAmount * rateApplied);
+    const platformLabel = selectedPlatform ? selectedPlatform.name : 'USDT';
 
     const requestedMethod = body.paymentMethod;
     const payFromWallet =
@@ -160,7 +222,7 @@ export async function POST(req: NextRequest) {
         const shortfallLyd = roundLyd(lydAmount - currentBalanceLyd);
         return NextResponse.json(
           {
-            error: `رصيد محفظتك الحالي (${currentBalanceLyd.toFixed(3)} د.ل) غير كافٍ لشراء ${usdtAmount} USDT (المطلوب ${lydAmount.toFixed(3)} د.ل). يرجى شحن المحفظة بمبلغ ${shortfallLyd.toFixed(3)} د.ل على الأقل أولاً.`,
+            error: `رصيد محفظتك الحالي (${currentBalanceLyd.toFixed(3)} د.ل) غير كافٍ لشحن ${usdtAmount} USDT (المطلوب ${lydAmount.toFixed(3)} د.ل). يرجى شحن المحفظة بمبلغ ${shortfallLyd.toFixed(3)} د.ل على الأقل أولاً.`,
             code: 'INSUFFICIENT_WALLET_BALANCE',
             requiredLyd: lydAmount,
             currentBalanceLyd,
@@ -170,7 +232,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Create order first, then perform atomic mutex wallet debit (rollback-cancel if raced)
       const order = await db.createOrder({
         idempotency_key: idempotencyKey,
         user_id: user.id,
@@ -182,11 +243,14 @@ export async function POST(req: NextRequest) {
         bank_account_id: null,
         platform_wallet_id: null,
         sender_name: user.full_name,
-        sender_bank: 'ZarnixPay Wallet',
+        sender_bank: encodePlatformSenderBank({
+          usingWallet: true,
+          platformName: selectedPlatform?.name || null,
+        }),
         transfer_reference: `WALLET-${Date.now().toString().slice(-6)}`,
         receipt_url: null,
-        customer_wallet_address: walletAddress,
-        network,
+        customer_wallet_address: destinationStored,
+        network: storedNetwork,
         tx_hash: null,
         recipient_full_name: null,
         recipient_bank: null,
@@ -237,11 +301,11 @@ export async function POST(req: NextRequest) {
         userId: user.id,
         templateKey: 'order_created',
         type: 'order_updates',
-        fallbackTitle: `تم استلام طلب الشراء #${order.order_number}`,
-        fallbackBody: `تم خصم ${order.lyd_amount} د.ل من رصيد محفظتك لشراء ${order.usdt_amount} USDT (رصيدك المتبقي: ${debit.balanceAfterLyd.toFixed(3)} د.ل). جارٍ إرسال USDT لمحفظتك.`,
+        fallbackTitle: `تم استلام طلب شحن ${platformLabel} #${order.order_number}`,
+        fallbackBody: `تم خصم ${order.lyd_amount} د.ل من رصيد محفظتك لشحن ${order.usdt_amount} USDT في ${platformLabel} (${networkLabel}) — المتبقي: ${debit.balanceAfterLyd.toFixed(3)} د.ل.`,
         vars: {
           order_number: order.order_number,
-          order_type: 'شراء USDT من المحفظة',
+          order_type: `شحن ${platformLabel}`,
           usdt_amount: order.usdt_amount,
           lyd_amount: order.lyd_amount,
         },
@@ -251,11 +315,11 @@ export async function POST(req: NextRequest) {
 
       await notifyAllAdmins({
         templateKey: 'admin_new_order',
-        fallbackTitle: `طلب شراء جديد من المحفظة #${order.order_number}`,
-        fallbackBody: `شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل مدفوعة من رصيد المحفظة) عبر ${networkLabel} — العميل: ${user.full_name}.`,
+        fallbackTitle: `طلب شحن ${platformLabel} جديد #${order.order_number}`,
+        fallbackBody: `شحن ${order.usdt_amount} USDT لمنصة ${platformLabel} (${order.lyd_amount} د.ل من المحفظة) عبر ${networkLabel} — العميل: ${user.full_name}.`,
         vars: {
           order_number: order.order_number,
-          order_type: 'شراء USDT (رصيد المحفظة)',
+          order_type: `شحن ${platformLabel} (المحفظة)`,
           usdt_amount: order.usdt_amount,
           lyd_amount: order.lyd_amount,
           customer_name: user.full_name,
@@ -322,11 +386,15 @@ export async function POST(req: NextRequest) {
       bank_account_id: bankAccount.id,
       platform_wallet_id: null,
       sender_name: senderName,
-      sender_bank: senderBank,
+      sender_bank: encodePlatformSenderBank({
+        usingWallet: false,
+        senderBank,
+        platformName: selectedPlatform?.name || null,
+      }),
       transfer_reference: transferReference,
       receipt_url: receiptUrl,
-      customer_wallet_address: walletAddress,
-      network,
+      customer_wallet_address: destinationStored,
+      network: storedNetwork,
       tx_hash: null,
       recipient_full_name: null,
       recipient_bank: null,
@@ -343,11 +411,11 @@ export async function POST(req: NextRequest) {
       userId: user.id,
       templateKey: 'order_created',
       type: 'order_updates',
-      fallbackTitle: `تم استلام طلب الشراء #${order.order_number}`,
-      fallbackBody: `طلب شراء ${order.usdt_amount} USDT بقيمة ${order.lyd_amount} د.ل قيد المراجعة الإدارية.`,
+      fallbackTitle: `تم استلام طلب شحن ${platformLabel} #${order.order_number}`,
+      fallbackBody: `طلب شحن ${order.usdt_amount} USDT في ${platformLabel} بقيمة ${order.lyd_amount} د.ل قيد المراجعة الإدارية.`,
       vars: {
         order_number: order.order_number,
-        order_type: 'شراء USDT',
+        order_type: `شحن ${platformLabel}`,
         usdt_amount: order.usdt_amount,
         lyd_amount: order.lyd_amount,
       },
@@ -357,11 +425,11 @@ export async function POST(req: NextRequest) {
 
     await notifyAllAdmins({
       templateKey: 'admin_new_order',
-      fallbackTitle: `طلب شراء جديد #${order.order_number}`,
-      fallbackBody: `طلب شراء ${order.usdt_amount} USDT (${order.lyd_amount} د.ل) عبر ${paymentMethod.toUpperCase()} — العميل: ${user.full_name}.`,
+      fallbackTitle: `طلب شحن ${platformLabel} جديد #${order.order_number}`,
+      fallbackBody: `طلب شحن ${order.usdt_amount} USDT في ${platformLabel} (${order.lyd_amount} د.ل) عبر ${paymentMethod.toUpperCase()} (${networkLabel}) — العميل: ${user.full_name}.`,
       vars: {
         order_number: order.order_number,
-        order_type: 'شراء USDT',
+        order_type: `شحن ${platformLabel}`,
         usdt_amount: order.usdt_amount,
         lyd_amount: order.lyd_amount,
         customer_name: user.full_name,

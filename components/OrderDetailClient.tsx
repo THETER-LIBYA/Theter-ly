@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Clock, ExternalLink, FileCheck2, Loader2, Upload } from 'lucide-react';
 import { formatTripoliDateTime } from '@/lib/format';
+import { parsePlatformOrderMeta } from '@/lib/platforms';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
 import type { Order, OrderStatusHistory } from '@/lib/types';
 
@@ -26,12 +27,13 @@ export function OrderDetailClient({
 }) {
   const [order, setOrder] = useState<Order>(initialOrder);
   const [history, setHistory] = useState<OrderStatusHistory[]>(initialHistory);
+  const orderMeta = parsePlatformOrderMeta(order);
 
   // Editable fields when status === 'needs_edit'
   const [senderName, setSenderName] = useState(order.sender_name || '');
-  const [senderBank, setSenderBank] = useState(order.sender_bank || '');
+  const [senderBank, setSenderBank] = useState(orderMeta.rawSenderBank || order.sender_bank || '');
   const [transferReference, setTransferReference] = useState(order.transfer_reference || '');
-  const [customerWalletAddress, setCustomerWalletAddress] = useState(order.customer_wallet_address || '');
+  const [customerWalletAddress, setCustomerWalletAddress] = useState(orderMeta.destinationValue || '');
   const [receiptUrl, setReceiptUrl] = useState(order.receipt_url || '');
   const [txHash, setTxHash] = useState(order.tx_hash || '');
   const [recipientFullName, setRecipientFullName] = useState(order.recipient_full_name || '');
@@ -109,7 +111,11 @@ export function OrderDetailClient({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-extrabold text-white">
-              {order.type === 'buy' ? 'طلب شراء USDT' : 'طلب بيع USDT'}
+              {order.type === 'buy'
+                ? orderMeta.platformName
+                  ? `طلب شحن ${orderMeta.platformName}`
+                  : 'طلب شحن حساب تداول'
+                : 'طلب سحب أرباح (بيع USDT)'}
             </h1>
             <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
               تاريخ الإنشاء: {formatTripoliDateTime(order.created_at)}
@@ -153,19 +159,35 @@ export function OrderDetailClient({
           {order.type === 'buy' ? (
             isWalletFundedBuyOrder(order) ? (
               <>
+                {orderMeta.platformName && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">منصة التداول:</span>
+                    <span className="text-[#F5B731] font-extrabold">{orderMeta.platformName}</span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400">وسيلة الدفع:</span>
                   <span className="text-[#10F5A6] font-bold">رصيد محفظة ZarnixPay (د.ل)</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">محفظة الاستلام ({order.network}):</span>
+                  <span className="text-slate-400">
+                    {orderMeta.deliveryMode === 'uid'
+                      ? 'معرّف الحساب (UID):'
+                      : `محفظة الاستلام (${orderMeta.networkLabel}):`}
+                  </span>
                   <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">
-                    {order.customer_wallet_address}
+                    {orderMeta.destinationValue}
                   </span>
                 </div>
               </>
             ) : (
               <>
+                {orderMeta.platformName && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">منصة التداول:</span>
+                    <span className="text-[#F5B731] font-extrabold">{orderMeta.platformName}</span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400">وسيلة الدفع:</span>
                   <span className="text-white font-bold uppercase">{order.payment_method}</span>
@@ -176,15 +198,21 @@ export function OrderDetailClient({
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400">المصرف:</span>
-                  <span className="text-white">{order.sender_bank}</span>
+                  <span className="text-white">{orderMeta.rawSenderBank || order.sender_bank}</span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-400">رقم التحويل:</span>
                   <span data-copyable="true" className="text-white font-mono">{order.transfer_reference}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">محفظة الاستلام ({order.network}):</span>
-                  <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">{order.customer_wallet_address}</span>
+                  <span className="text-slate-400">
+                    {orderMeta.deliveryMode === 'uid'
+                      ? 'معرّف الحساب (UID):'
+                      : `محفظة الاستلام (${orderMeta.networkLabel}):`}
+                  </span>
+                  <span data-copyable="true" className="text-[#10F5A6] font-mono break-all text-left">
+                    {orderMeta.destinationValue}
+                  </span>
                 </div>
                 {order.receipt_url && (
                   <div className="pt-2 border-t border-white/10">
@@ -278,9 +306,11 @@ export function OrderDetailClient({
                   value={customerWalletAddress}
                   onChange={(e) => setCustomerWalletAddress(e.target.value)}
                   placeholder={
-                    order.network === 'BEP20'
-                      ? 'عنوان محفظة BNB Smart Chain (BEP20) — يبدأ بـ 0x'
-                      : 'عنوان محفظة TRON (TRC20) — يبدأ بحرف T'
+                    orderMeta.deliveryMode === 'uid'
+                      ? 'معرّف حساب التداول (UID / Account ID)'
+                      : order.network === 'BEP20'
+                        ? 'عنوان محفظة BNB Smart Chain (BEP20) — يبدأ بـ 0x'
+                        : 'عنوان محفظة TRON (TRC20) — يبدأ بحرف T'
                   }
                   className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
                 />
@@ -315,9 +345,11 @@ export function OrderDetailClient({
                   value={customerWalletAddress}
                   onChange={(e) => setCustomerWalletAddress(e.target.value)}
                   placeholder={
-                    order.network === 'BEP20'
-                      ? 'عنوان محفظة BEP20 (يبدأ بـ 0x)'
-                      : 'عنوان محفظة TRON (TRC20)'
+                    orderMeta.deliveryMode === 'uid'
+                      ? 'معرّف حساب التداول (UID / Account ID)'
+                      : order.network === 'BEP20'
+                        ? 'عنوان محفظة BEP20 (يبدأ بـ 0x)'
+                        : 'عنوان محفظة TRON (TRC20)'
                   }
                   className="w-full rounded-xl bg-[#071124] border border-white/15 px-3 py-2.5 text-sm text-white font-mono"
                 />

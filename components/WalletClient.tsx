@@ -346,17 +346,17 @@ export function WalletClient({
     <div className="max-w-2xl mx-auto space-y-4">
       {/* Wallet Balance Hero Card */}
       <section className="tl-rate-card rounded-3xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#10F5A6]">
-              <Wallet className="w-4 h-4" />
+              <Wallet className="w-4 h-4 shrink-0" />
               <span>محفظة ZarnixPay بالدينار الليبي</span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl sm:text-4xl font-extrabold text-white tabular-nums font-[family-name:var(--font-latin)]">
                 {Number(balance.balance_lyd).toFixed(3)}
               </span>
-              <span className="text-base font-bold text-[#10F5A6]">د.ل</span>
+              <span className="text-base font-bold text-[#F5B731]">د.ل</span>
             </div>
             <p className="text-xs text-slate-300 mt-1 tabular-nums">
               القدرة الشرائية التقريبية:{' '}
@@ -366,30 +366,30 @@ export function WalletClient({
           </div>
 
           <Link
-            href="/buy"
-            className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#10F5A6] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-lg transition shrink-0"
+            href="/platforms"
+            className="min-h-[44px] h-auto px-4 py-2.5 rounded-2xl tl-gold-btn font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-lg overflow-hidden transition shrink-0"
           >
-            <span>شراء USDT</span>
-            <ArrowDownLeft className="w-4 h-4" />
+            <span>شحن حساب تداول</span>
+            <ArrowDownLeft className="w-4 h-4 shrink-0" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 pt-3 border-t border-white/10 text-center">
-          <div className="rounded-2xl bg-[#040B1A]/55 px-2.5 py-2.5">
-            <div className="text-[11px] text-slate-400">إجمالي الشحن المعتمد</div>
-            <div className="text-xs sm:text-sm font-extrabold text-[#10F5A6] tabular-nums mt-0.5">
+        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/10 text-center">
+          <div className="rounded-2xl bg-[#040B1A]/55 px-2 py-2.5 min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">إجمالي الشحن</div>
+            <div className="text-xs sm:text-sm font-extrabold text-[#10F5A6] tabular-nums mt-0.5 truncate">
               {Number(balance.total_deposited_lyd).toFixed(2)} د.ل
             </div>
           </div>
-          <div className="rounded-2xl bg-[#040B1A]/55 px-2.5 py-2.5">
-            <div className="text-[11px] text-slate-400">مشتريات USDT من الرصيد</div>
-            <div className="text-xs sm:text-sm font-extrabold text-white tabular-nums mt-0.5">
+          <div className="rounded-2xl bg-[#040B1A]/55 px-2 py-2.5 min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">شحن التداول</div>
+            <div className="text-xs sm:text-sm font-extrabold text-white tabular-nums mt-0.5 truncate">
               {Number(balance.total_spent_lyd).toFixed(2)} د.ل
             </div>
           </div>
-          <div className="rounded-2xl bg-[#040B1A]/55 px-2.5 py-2.5">
-            <div className="text-[11px] text-slate-400">طلبات شحن معلّقة</div>
-            <div className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums mt-0.5">
+          <div className="rounded-2xl bg-[#040B1A]/55 px-2 py-2.5 min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">طلبات معلّقة</div>
+            <div className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums mt-0.5 truncate">
               {pendingTopupsTotalLyd.toFixed(2)} د.ل
             </div>
           </div>
@@ -400,7 +400,7 @@ export function WalletClient({
         <div className="rounded-2xl bg-sky-500/15 border border-sky-400/40 p-3.5 text-xs text-sky-100 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
           <span>
-            تم تعبئة مبلغ شحن مقترح (<strong>{Math.ceil(suggestedAmountLyd)} د.ل</strong>) لتغطية عملية شراء USDT التي اخترتها. بعد اعتماد الشحن من الإدارة، عُد لصفحة الشراء لإتمام الطلب فوراً.
+            تم تعبئة مبلغ شحن مقترح (<strong>{Math.ceil(suggestedAmountLyd)} د.ل</strong>) لتغطية عملية شحن حساب التداول التي اخترتها. بعد اعتماد الشحن من الإدارة، عُد لاختيار منصتك وإتمام الشحن فوراً.
           </span>
         </div>
       )}
@@ -471,7 +471,7 @@ export function WalletClient({
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[250, 500, 1000, 2500]
                 .filter((val) => val >= settings.min_topup_lyd && val <= settings.max_topup_lyd)
                 .map((preset) => (
@@ -479,9 +479,9 @@ export function WalletClient({
                     key={preset}
                     type="button"
                     onClick={() => setAmountLyd(String(preset))}
-                    className={`min-h-[40px] rounded-xl text-xs font-bold tabular-nums border transition cursor-pointer ${
+                    className={`min-h-[42px] h-auto px-2 py-2 rounded-xl text-xs font-bold tabular-nums border overflow-hidden transition cursor-pointer ${
                       Number(amountLyd) === preset
-                        ? 'bg-emerald-500/20 border-[#10F5A6] text-[#10F5A6]'
+                        ? 'bg-[#F5B731]/20 border-[#F5B731] text-[#F5B731]'
                         : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
                     }`}
                   >
@@ -494,7 +494,7 @@ export function WalletClient({
           {/* Step 2: Payment Method & Receiving Account */}
           <div className="space-y-3 pt-2 border-t border-white/10">
             <div className="flex items-center gap-2 text-xs font-bold text-white">
-              <CreditCard className="w-4 h-4 text-sky-400" />
+              <CreditCard className="w-4 h-4 text-[#F5B731]" />
               <span>2. اختر وسيلة الدفع المصرفية</span>
             </div>
 
@@ -508,13 +508,13 @@ export function WalletClient({
                     const firstAcc = paymentAccounts.find((a) => a.method === method);
                     if (firstAcc) setSelectedAccountId(firstAcc.id);
                   }}
-                  className={`min-h-[46px] rounded-2xl p-3 border text-center transition cursor-pointer ${
+                  className={`min-h-[46px] h-auto rounded-2xl p-3 border text-center overflow-hidden transition cursor-pointer ${
                     selectedMethod === method
-                      ? 'bg-emerald-500/15 border-[#10F5A6] text-[#10F5A6]'
+                      ? 'bg-[#F5B731]/15 border-[#F5B731] text-[#F5B731]'
                       : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'
                   }`}
                 >
-                  <div className="text-xs sm:text-sm font-extrabold uppercase">
+                  <div className="text-xs sm:text-sm font-extrabold uppercase truncate">
                     {method === 'lypay' ? 'LYPay' : method === 'onepay' ? 'OnePay' : 'تحويل مصرفي'}
                   </div>
                 </button>
@@ -647,40 +647,40 @@ export function WalletClient({
           <button
             type="submit"
             disabled={submitting || uploading}
-            className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#10F5A6] hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-lg cursor-pointer"
+            className="w-full min-h-[50px] h-auto py-3.5 px-4 rounded-2xl tl-gold-btn disabled:opacity-60 font-extrabold text-sm flex items-center justify-center gap-2 overflow-hidden transition shadow-lg cursor-pointer"
           >
-            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>إرسال طلب شحن المحفظة ({numericAmount.toFixed(2)} د.ل)</span>
+            {submitting && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+            <span className="truncate">إرسال طلب شحن المحفظة ({numericAmount.toFixed(2)} د.ل)</span>
           </button>
         </form>
       )}
 
       {/* History Tabs: Top-Up Requests & Wallet Transactions Ledger */}
-      <section className="tl-glass-card rounded-3xl p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+      <section className="tl-glass-card rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-white/10 pb-3">
           <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-[#10F5A6]" />
+            <History className="w-4 h-4 text-[#F5B731] shrink-0" />
             <h2 className="text-sm sm:text-base font-extrabold text-white">سجل المحفظة</h2>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-[#071124] p-1 rounded-xl border border-white/10">
+          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1.5 bg-[#071124] p-1 rounded-xl border border-white/10">
             <button
               type="button"
               onClick={() => setHistoryTab('topups')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-                historyTab === 'topups' ? 'bg-[#10F5A6] text-slate-950' : 'text-slate-300 hover:text-white'
+              className={`min-h-[40px] h-auto px-3 py-2 rounded-lg text-xs font-bold min-w-0 overflow-hidden text-center transition cursor-pointer ${
+                historyTab === 'topups' ? 'bg-[#F5B731] text-slate-950' : 'text-slate-300 hover:text-white'
               }`}
             >
-              طلبات الشحن ({topups.length})
+              <span className="truncate block">طلبات الشحن ({topups.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setHistoryTab('ledger')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-                historyTab === 'ledger' ? 'bg-[#10F5A6] text-slate-950' : 'text-slate-300 hover:text-white'
+              className={`min-h-[40px] h-auto px-3 py-2 rounded-lg text-xs font-bold min-w-0 overflow-hidden text-center transition cursor-pointer ${
+                historyTab === 'ledger' ? 'bg-[#F5B731] text-slate-950' : 'text-slate-300 hover:text-white'
               }`}
             >
-              حركات الرصيد ({transactions.length})
+              <span className="truncate block">حركات الرصيد ({transactions.length})</span>
             </button>
           </div>
         </div>
@@ -780,19 +780,19 @@ export function WalletClient({
                                 className="hidden"
                               />
                             </label>
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
                               <button
                                 type="button"
                                 disabled={savingEdit || uploading}
                                 onClick={() => void handleResubmitTopup(t.id)}
-                                className="flex-1 py-2 rounded-xl bg-orange-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+                                className="flex-1 min-h-[40px] h-auto px-3 py-2 rounded-xl bg-orange-400 text-slate-950 font-extrabold text-xs overflow-hidden cursor-pointer"
                               >
                                 {savingEdit ? 'جاري الحفظ...' : 'إعادة إرسال للمراجعة'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingId(null)}
-                                className="px-3 py-2 rounded-xl bg-white/10 text-slate-200 text-xs font-bold cursor-pointer"
+                                className="min-h-[40px] h-auto px-3 py-2 rounded-xl bg-white/10 text-slate-200 text-xs font-bold overflow-hidden cursor-pointer"
                               >
                                 إلغاء
                               </button>
@@ -802,7 +802,7 @@ export function WalletClient({
                           <button
                             type="button"
                             onClick={() => startEditingTopup(t)}
-                            className="px-3.5 py-2 rounded-xl bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold text-xs cursor-pointer"
+                            className="min-h-[40px] h-auto px-3.5 py-2 rounded-xl bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold text-xs overflow-hidden cursor-pointer"
                           >
                             تعديل البيانات وإعادة الإرسال
                           </button>

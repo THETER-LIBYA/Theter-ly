@@ -22,11 +22,11 @@ import {
 
 function getNextPathPrompt(nextPath: string): string | null {
   if (!nextPath || nextPath === '/') return null;
-  if (nextPath.startsWith('/buy')) {
-    return 'لإتمام عملية شراء USDT، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
+  if (nextPath.startsWith('/buy') || nextPath.startsWith('/platforms')) {
+    return 'لشحن حسابات التداول في المنصات العالمية، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
   }
   if (nextPath.startsWith('/sell')) {
-    return 'لإتمام عملية بيع USDT، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
+    return 'لسحب أرباحك وبيع USDT، سجّل دخولك أو أنشئ حسابك برقم الهاتف أولاً.';
   }
   if (nextPath.startsWith('/wallet')) {
     return 'للوصول إلى محفظتك وشحن الرصيد، يرجى تسجيل الدخول برقم الهاتف أولاً.';
@@ -233,14 +233,14 @@ export function LoginClient({
     <div className="max-w-md mx-auto my-2 space-y-4">
       <div className="tl-glass-card rounded-3xl p-6 space-y-5">
         <div className="text-center space-y-2.5">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-sky-500/20 border border-[#10F5A6]/40 flex items-center justify-center mx-auto text-[#10F5A6] shadow-[0_0_24px_rgba(16,245,166,0.18)]">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#FDE047]/20 to-[#D9920F]/15 border border-[#F5B731]/45 flex items-center justify-center mx-auto text-[#F5B731] shadow-[0_0_24px_rgba(245,183,49,0.22)]">
             <ShieldCheck className="w-8 h-8" />
           </div>
           <h1 className="text-xl font-extrabold text-white">
             {isHomeGate && !redirectNotice ? `أهلاً بك في ${appName}` : `تسجيل الدخول — ${appName}`}
           </h1>
           <p className="text-xs text-slate-300 leading-relaxed">
-            منصتك المباشرة لشراء وبيع عملة USDT مقابل الدينار عبر التحويلات المصرفية وشبكتي BNB (BEP20) وTRON (TRC20) بإشراف فوري وموثوق.
+            منصتك المتكاملة لشحن حسابات التداول في الأسواق العالمية ومنصات العملات الرقمية والفوركس بالدينار الليبي عبر معرّف الحساب (UID) أو عنوان المحفظة.
           </p>
         </div>
 
@@ -395,16 +395,16 @@ export function LoginClient({
 
         <div className="pt-3 border-t border-white/10 grid grid-cols-3 gap-2 text-[11px] text-slate-300 text-center">
           <div className="rounded-xl bg-[#071124]/80 p-2 flex flex-col items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#10F5A6]" />
-            <span>شراء وبيع مباشر</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#F5B731]" />
+            <span>شحن حسابات التداول</span>
           </div>
           <div className="rounded-xl bg-[#071124]/80 p-2 flex flex-col items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+            <ShieldCheck className="w-3.5 h-3.5 text-[#10F5A6]" />
+            <span>كريبتو وفوركس</span>
+          </div>
+          <div className="rounded-xl bg-[#071124]/80 p-2 flex flex-col items-center gap-1">
+            <Lock className="w-3.5 h-3.5 text-[#F5B731]" />
             <span>أسعار محدثة</span>
-          </div>
-          <div className="rounded-xl bg-[#071124]/80 p-2 flex flex-col items-center gap-1">
-            <Lock className="w-3.5 h-3.5 text-[#10F5A6]" />
-            <span>حماية وموثوقية</span>
           </div>
         </div>
       </div>

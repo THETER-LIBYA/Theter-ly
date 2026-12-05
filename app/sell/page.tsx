@@ -11,7 +11,7 @@ import { getOrRefreshRates } from '@/lib/prices';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'بيع USDT مباشر — ZarnixPay',
+  title: 'سحب الأرباح وبيع USDT — ZarnixPay',
   robots: { index: false, follow: false },
 };
 

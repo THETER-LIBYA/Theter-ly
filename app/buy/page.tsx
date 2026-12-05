@@ -11,13 +11,18 @@ import { getOrRefreshRates } from '@/lib/prices';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'شراء USDT مباشر — ZarnixPay',
+  title: 'شحن حساب التداول — ZarnixPay',
   robots: { index: false, follow: false },
 };
 
-export default async function BuyPage() {
+export default async function BuyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ platform?: string }>;
+}) {
   const user = await requireOnboardedUser('/buy');
   const [
+    params,
     { rates },
     paymentAccounts,
     siteContent,
@@ -26,7 +31,9 @@ export default async function BuyPage() {
     walletBalance,
     walletSettings,
     networkSettings,
+    platforms,
   ] = await Promise.all([
+    searchParams,
     getOrRefreshRates(false),
     db.listPaymentAccounts(true),
     db.getSiteContent(),
@@ -35,6 +42,7 @@ export default async function BuyPage() {
     db.getUserWalletBalance(user.id),
     db.getWalletControlSettings(),
     db.getNetworkControlSettings(),
+    db.listTradingPlatforms(true),
   ]);
 
   const unreadNotifications = notifs.filter((n) => !n.is_read).length;
@@ -66,14 +74,14 @@ export default async function BuyPage() {
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300">
             <PauseCircle className="w-7 h-7" />
           </div>
-          <h1 className="text-lg font-extrabold text-white">عمليات شراء USDT متوقفة مؤقتاً</h1>
+          <h1 className="text-lg font-extrabold text-white">عمليات شحن حسابات التداول متوقفة مؤقتاً</h1>
           <p className="text-xs text-slate-300 leading-relaxed">
-            تم إيقاف استقبال طلبات الشراء الجديدة مؤقتاً من قبل الإدارة. يمكنك متابعة طلباتك الحالية أو التواصل مع فريق الدعم الفني.
+            تم إيقاف استقبال طلبات الشحن الجديدة مؤقتاً من قبل الإدارة. يمكنك متابعة طلباتك الحالية أو التواصل مع فريق الدعم الفني.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <Link
               href="/"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 text-xs font-extrabold hover:bg-emerald-400 transition"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl tl-gold-btn text-xs font-extrabold transition"
             >
               <ArrowRight className="w-4 h-4" />
               <span>العودة للرئيسية</span>
@@ -96,6 +104,8 @@ export default async function BuyPage() {
           walletBalance={walletBalance}
           walletSettings={walletSettings}
           networkSettings={networkSettings}
+          platforms={platforms}
+          initialPlatformSlug={params.platform || ''}
         />
       )}
     </AppShell>

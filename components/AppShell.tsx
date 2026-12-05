@@ -86,7 +86,6 @@ export function AppShell({
   } = usePWA({ userId: user?.id });
 
   const appNameAr = siteContent?.app_name_ar || 'ZarnixPay';
-  const appNameEn = siteContent?.app_name_en || 'ZarnixPay';
   const taglineAr = siteContent?.tagline_ar || 'آمن .. سريع .. بكل ثقة';
   const logoUrl = siteContent?.logo_url || '/images/brand-icon.png';
   const isGuestNav = Boolean(!user && allowGuestNav);
@@ -240,8 +239,8 @@ export function AppShell({
 
   const navItems = [
     { href: homeHref, label: 'الرئيسية', icon: Home },
-    { href: '/stats', label: 'الإحصائيات', icon: BarChart3 },
     { href: '/wallet', label: 'المحفظة', icon: Wallet },
+    { href: '/orders', label: 'طلباتي', icon: FileText },
     { href: '/account', label: 'حسابي', icon: UserIcon },
   ];
 
@@ -250,12 +249,15 @@ export function AppShell({
 
   const drawerLinks = [
     { href: homeHref, label: 'الرئيسية', icon: Home },
-    { href: '/buy', label: 'شراء USDT', icon: ArrowDownLeft },
-    { href: '/sell', label: 'بيع USDT', icon: ArrowUpRight },
-    { href: '/orders', label: 'سجل العمليات', icon: FileText },
+    { href: '/platforms', label: 'اختر منصة التداول', icon: ArrowDownLeft },
+    { href: '/buy', label: 'شحن حساب تداول', icon: Sparkles },
+    { href: '/sell', label: 'سحب أرباح / بيع USDT', icon: ArrowUpRight },
+    { href: '/wallet', label: 'محفظة الدينار الليبي', icon: Wallet },
+    { href: '/orders', label: 'طلباتي وسجل العمليات', icon: FileText },
+    { href: '/stats', label: 'الإحصائيات المباشرة', icon: BarChart3 },
     { href: '/referrals', label: 'برنامج الإحالات والربح', icon: Gift },
     { href: '/notifications', label: 'مركز الإشعارات', icon: Bell },
-    ...(isPageVisible('how-it-works') ? [{ href: '/how-it-works', label: 'آلية الشراء والبيع', icon: HelpCircle }] : []),
+    ...(isPageVisible('how-it-works') ? [{ href: '/how-it-works', label: 'آلية الشحن والسحب', icon: HelpCircle }] : []),
     ...(isPageVisible('security') ? [{ href: '/security', label: 'الأمان والموثوقية', icon: ShieldCheck }] : []),
     ...(isPageVisible('rewards') ? [{ href: '/rewards', label: 'المكافآت والعروض', icon: Sparkles }] : []),
     ...(isPageVisible('about') ? [{ href: '/about', label: 'من نحن', icon: Info }] : []),
@@ -283,14 +285,15 @@ export function AppShell({
 
       {/* SW Update Available */}
       {updateAvailable && (
-        <div className="sticky top-0 z-50 bg-emerald-600/95 text-white px-4 py-2 text-xs font-medium flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2">
-            <RefreshCw className="w-3.5 h-3.5" />
-            يتوفر تحديث جديد لتطبيق {appNameAr}
+        <div className="sticky top-0 z-50 bg-[#F5B731] text-slate-950 px-4 py-2 text-xs font-bold flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 min-w-0">
+            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">يتوفر تحديث جديد لتطبيق {appNameAr}</span>
           </span>
           <button
+            type="button"
             onClick={applyUpdate}
-            className="px-3 py-1 rounded-lg bg-white text-emerald-950 font-bold text-xs hover:bg-emerald-50 transition whitespace-nowrap"
+            className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-950 text-[#F5B731] font-bold text-xs hover:bg-slate-900 transition whitespace-nowrap shrink-0 overflow-hidden"
           >
             تحديث الآن
           </button>
@@ -299,70 +302,72 @@ export function AppShell({
 
       {/* Main Content Container */}
       <div className={`flex-1 w-full max-w-lg lg:max-w-5xl mx-auto px-4 pt-3 ${isLockedGate ? 'pb-8' : 'pb-24'}`}>
-        {/* Top Bar matching reference */}
-        <header className={`flex items-center gap-2 pt-1 pb-2 ${isLockedGate ? 'justify-center' : 'justify-between'}`}>
+        {/* Top Bar matching ZarnixPay Trade Account Funding Mockup */}
+        <header className={`flex items-center gap-2 pt-1 pb-2.5 ${isLockedGate ? 'justify-center' : 'justify-between'}`}>
           {!isLockedGate && (
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="فتح القائمة الجانبية"
-              className="w-11 h-11 rounded-2xl bg-[#0D1A33]/90 border border-white/10 flex items-center justify-center text-slate-100 hover:border-emerald-400/40 active:scale-95 transition shadow-lg"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="فتح القائمة الجانبية"
+                className="w-10 h-10 rounded-2xl bg-[#0B172F]/95 border border-white/10 flex items-center justify-center text-slate-100 hover:border-[#F5B731]/45 active:scale-95 transition shadow-lg shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <Link
+                href={user ? '/account' : '/login'}
+                aria-label={user ? 'حسابي' : 'تسجيل الدخول'}
+                className="relative w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-tr from-[#D9920F] via-[#F5B731] to-[#FDE047] shadow-[0_0_14px_rgba(245,183,49,0.28)] shrink-0"
+              >
+                <div className="w-full h-full rounded-full bg-[#09152B] flex items-center justify-center text-[#F5B731]">
+                  <UserIcon className="w-4 h-4" />
+                </div>
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#050B16] ${
+                    user?.kyc_status === 'verified'
+                      ? 'bg-[#10F5A6]'
+                      : user
+                        ? 'bg-[#F5B731]'
+                        : 'bg-slate-500'
+                  }`}
+                />
+              </Link>
+            </div>
           )}
 
-          {isLockedGate ? (
-            <div className="flex items-center gap-2.5">
-              <div className="text-right">
-                <div className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-                  {appNameAr}
-                </div>
-                <div className="text-[11px] font-medium tracking-wide text-slate-300 font-[family-name:var(--font-latin)] leading-tight">
-                  {appNameEn && appNameEn !== appNameAr ? appNameEn : 'zarnixpay.ly'}
-                </div>
+          <Link
+            href={homeHref}
+            className="flex items-center gap-2 min-w-0 group"
+          >
+            <div className="relative w-10 h-10 rounded-2xl p-0.5 bg-gradient-to-tr from-[#D9920F] via-[#F5B731] to-[#FDE047] shadow-[0_0_20px_rgba(245,183,49,0.34)] shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={logoUrl}
+                alt={appNameAr}
+                draggable={false}
+                className="w-full h-full rounded-[14px] object-cover bg-[#050B16]"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="text-right min-w-0">
+              <div className="text-base sm:text-xl font-black tracking-tight text-white leading-none font-[family-name:var(--font-latin)] truncate">
+                Zarnix<span className="text-[#F5B731]">Pay</span>
               </div>
-              <div className="relative w-11 h-11 rounded-full p-0.5 bg-gradient-to-tr from-[#10F5A6] via-[#2DD4BF] to-[#0D8BFF] shadow-[0_0_20px_rgba(16,245,166,0.38)] shrink-0">
-                <img
-                  src={logoUrl}
-                  alt={appNameAr}
-                  draggable={false}
-                  className="w-full h-full rounded-full object-cover bg-[#050B18]"
-                  referrerPolicy="no-referrer"
-                />
+              <div className="text-[10px] sm:text-[11px] font-semibold tracking-wide text-amber-200/85 font-[family-name:var(--font-latin)] leading-tight mt-0.5 truncate">
+                Trade Account Funding
               </div>
             </div>
-          ) : (
-            <Link href={homeHref} className="flex items-center gap-2.5 group">
-              <div className="text-right">
-                <div className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-                  {appNameAr}
-                </div>
-                <div className="text-[11px] font-medium tracking-wide text-slate-300 font-[family-name:var(--font-latin)] leading-tight">
-                  {appNameEn && appNameEn !== appNameAr ? appNameEn : 'zarnixpay.ly'}
-                </div>
-              </div>
-              <div className="relative w-11 h-11 rounded-full p-0.5 bg-gradient-to-tr from-[#10F5A6] via-[#2DD4BF] to-[#0D8BFF] shadow-[0_0_20px_rgba(16,245,166,0.38)] shrink-0">
-                <img
-                  src={logoUrl}
-                  alt={appNameAr}
-                  draggable={false}
-                  className="w-full h-full rounded-full object-cover bg-[#050B18]"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </Link>
-          )}
+          </Link>
 
           {!isLockedGate && (
             <Link
               href="/notifications"
               aria-label="مركز الإشعارات"
-              className="relative w-11 h-11 rounded-2xl bg-[#0D1A33]/90 border border-white/10 flex items-center justify-center text-slate-100 hover:border-emerald-400/40 active:scale-95 transition shadow-lg"
+              className="relative w-10 h-10 rounded-2xl bg-[#0B172F]/95 border border-white/10 flex items-center justify-center text-slate-100 hover:border-[#F5B731]/45 active:scale-95 transition shadow-lg shrink-0"
             >
               <Bell className="w-5 h-5" />
               {user && activeUnreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center shadow-md tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center shadow-md tabular-nums">
                   {activeUnreadCount > 99 ? '99+' : activeUnreadCount}
                 </span>
               )}
@@ -370,15 +375,24 @@ export function AppShell({
           )}
         </header>
 
+        {/* Golden divider hairline matching Mockup 2 Left */}
+        <div className="flex items-center justify-center gap-3 mb-3.5">
+          <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent via-[#F5B731]/45 to-[#F5B731]/75" />
+          <p className="text-[11px] font-semibold text-amber-100/85 tracking-wide whitespace-nowrap">
+            {taglineAr}
+          </p>
+          <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent via-[#F5B731]/45 to-[#F5B731]/75" />
+        </div>
+
         {/* Real-Time In-App Notification Toast */}
         {!isLockedGate && liveToast && (
-          <div className="fixed top-3 left-4 right-4 max-w-md mx-auto z-50 rounded-2xl bg-[#0B1C38]/[0.98] border border-[#10F5A6]/45 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] flex items-start justify-between gap-3">
+          <div className="fixed top-3 left-4 right-4 max-w-md mx-auto z-50 rounded-2xl bg-[#0B1C38]/[0.98] border border-[#F5B731]/50 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] flex items-start justify-between gap-3">
             <Link
               href={liveToast.url || '/notifications'}
               onClick={() => setLiveToast(null)}
               className="flex items-start gap-2.5 min-w-0 flex-1"
             >
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-[#10F5A6] flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-8 h-8 rounded-xl bg-[#F5B731]/20 text-[#F5B731] flex items-center justify-center shrink-0 mt-0.5">
                 <Bell className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -390,31 +404,22 @@ export function AppShell({
               type="button"
               aria-label="إغلاق التنبيه"
               onClick={() => setLiveToast(null)}
-              className="p-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Tagline row */}
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <div className="h-[1px] flex-1 max-w-[72px] bg-gradient-to-r from-sky-400/70 to-transparent" />
-          <p className="text-xs sm:text-sm font-semibold text-slate-200 tracking-wide whitespace-nowrap">
-            {taglineAr}
-          </p>
-          <div className="h-[1px] flex-1 max-w-[72px] bg-gradient-to-l from-sky-400/70 to-transparent" />
-        </div>
-
         {/* One-tap External Push Opt-in Banner for Authenticated Users */}
         {!isLockedGate && Boolean(user) && pushSupported && pushPermission === 'default' && !isPushSubscribed && !pushPromptDismissed && (
-          <div className="mb-4 rounded-2xl bg-[#0B1A33]/90 border border-sky-400/30 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+          <div className="mb-4 rounded-2xl bg-[#0B1A33]/90 border border-[#F5B731]/30 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-xl bg-[#F5B731]/15 text-[#F5B731] flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4" />
               </div>
               <p className="text-xs text-slate-200 leading-snug">
-                فعّل الإشعارات الفورية لتصلك تحديثات الطلبات في أعلى الهاتف حتى عند إغلاق التطبيق.
+                فعّل الإشعارات الفورية لتصلك تحديثات شحن حسابات التداول فوراً.
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -425,7 +430,7 @@ export function AppShell({
                   const res = await subscribeToPush();
                   if (res.ok) setPushPromptDismissed(true);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs hover:bg-emerald-400 transition whitespace-nowrap disabled:opacity-60"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F5B731] text-slate-950 font-bold text-xs hover:bg-amber-400 transition whitespace-nowrap overflow-hidden disabled:opacity-60"
               >
                 {syncingPush ? 'جاري...' : 'تفعيل'}
               </button>
@@ -433,7 +438,7 @@ export function AppShell({
                 type="button"
                 aria-label="إغلاق"
                 onClick={() => setPushPromptDismissed(true)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -444,10 +449,11 @@ export function AppShell({
         <main>{children}</main>
       </div>
 
-      {/* Smart Non-Intrusive PWA Install Pill */}
+      {/* Smart Non-Intrusive PWA Install Bar */}
       {!isLockedGate && showSmartInstallBar && !isInstalled && (isInstallable || isIOS) && (
-        <div className="fixed bottom-20 left-4 right-4 max-w-md mx-auto z-40 rounded-2xl bg-[#0C1B36]/[0.98] border border-emerald-400/35 p-3 shadow-2xl flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="fixed bottom-20 left-4 right-4 max-w-md mx-auto z-40 rounded-2xl bg-[#0C1B36]/[0.98] border border-[#F5B731]/35 p-3 shadow-2xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={logoUrl}
               alt={appNameAr}
@@ -457,7 +463,7 @@ export function AppShell({
             />
             <div className="min-w-0">
               <p className="text-xs font-bold text-white truncate">تثبيت تطبيق {appNameAr}</p>
-              <p className="text-[11px] text-slate-300 truncate">وصول أسرع وإشعارات فورية</p>
+              <p className="text-[11px] text-slate-300 truncate">شحن سريع وإشعارات فورية</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -471,7 +477,7 @@ export function AppShell({
                 }
                 setShowSmartInstallBar(false);
               }}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition whitespace-nowrap"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F5B731] text-slate-950 font-bold text-xs hover:bg-amber-400 transition whitespace-nowrap overflow-hidden"
             >
               تثبيت
             </button>
@@ -479,7 +485,7 @@ export function AppShell({
               type="button"
               onClick={dismissInstallBar}
               aria-label="إغلاق"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -487,7 +493,7 @@ export function AppShell({
         </div>
       )}
 
-      {/* Fixed Bottom Navigation Bar */}
+      {/* Fixed Bottom Navigation Bar matching Mockup 2 (الرئيسية · المحفظة · طلباتي · حسابي) */}
       {!isLockedGate && (
         <nav
           aria-label="التنقل السفلي"
@@ -505,19 +511,19 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="relative flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors"
+                  className="relative flex flex-col items-center justify-center gap-1 min-h-[44px] min-w-0 overflow-hidden transition-colors"
                 >
                   {active && (
-                    <span className="absolute top-0 w-10 h-0.5 rounded-full bg-[#10F5A6] shadow-[0_0_10px_#10F5A6]" />
+                    <span className="absolute top-0 w-10 h-0.5 rounded-full bg-[#F5B731] shadow-[0_0_12px_#F5B731]" />
                   )}
                   <Icon
                     className={`w-5 h-5 transition-colors ${
-                      active ? 'text-[#10F5A6]' : 'text-slate-400'
+                      active ? 'text-[#F5B731]' : 'text-slate-400'
                     }`}
                   />
                   <span
-                    className={`text-[11px] font-semibold whitespace-nowrap ${
-                      active ? 'text-[#10F5A6]' : 'text-slate-400'
+                    className={`text-[11px] font-bold whitespace-nowrap truncate max-w-full ${
+                      active ? 'text-[#F5B731]' : 'text-slate-400'
                     }`}
                   >
                     {item.label}
@@ -538,18 +544,19 @@ export function AppShell({
           />
           <aside className="relative z-10 w-80 max-w-[85vw] h-full bg-[#071124] border-l border-white/10 p-5 flex flex-col overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={logoUrl}
                   alt={appNameAr}
                   draggable={false}
-                  className="w-10 h-10 rounded-full object-cover ring-1 ring-emerald-400/40"
+                  className="w-10 h-10 rounded-full object-cover ring-1 ring-[#F5B731]/50 shrink-0"
                   referrerPolicy="no-referrer"
                 />
-                <div>
-                  <p className="text-sm font-bold text-white">{appNameAr}</p>
-                  <p className="text-[11px] text-slate-400 font-[family-name:var(--font-latin)]">
-                    {appNameEn}
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white truncate">{appNameAr}</p>
+                  <p className="text-[11px] text-[#F5B731] font-[family-name:var(--font-latin)] truncate">
+                    Trade Account Funding
                   </p>
                 </div>
               </div>
@@ -557,45 +564,47 @@ export function AppShell({
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="إغلاق القائمة"
-                className="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center text-slate-300 hover:text-white"
+                className="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center text-slate-300 hover:text-white shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {user ? (
-              <div className="mt-4 p-3 rounded-2xl bg-[#0C1933] border border-sky-400/20 flex items-center justify-between">
-                <div className="min-w-0">
+              <div className="mt-4 p-3 rounded-2xl bg-[#0C1933] border border-[#F5B731]/25 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-white truncate">{user.full_name}</p>
-                  <p className="text-xs text-emerald-400 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {user.kyc_status === 'verified'
-                      ? 'حسابك موثق'
-                      : user.kyc_status === 'needs_reverification'
-                        ? 'مطلوب إعادة توثيق'
-                        : 'مسجل الدخول'}
+                  <p className="text-xs text-[#10F5A6] flex items-center gap-1 mt-0.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {user.kyc_status === 'verified'
+                        ? 'حسابك موثق'
+                        : user.kyc_status === 'needs_reverification'
+                          ? 'مطلوب إعادة توثيق'
+                          : 'مسجل الدخول'}
+                    </span>
                   </p>
                 </div>
                 <Link
                   href="/account"
                   onClick={() => setDrawerOpen(false)}
-                  className="text-xs text-sky-400 font-semibold whitespace-nowrap"
+                  className="text-xs text-[#F5B731] font-bold whitespace-nowrap shrink-0"
                 >
                   حسابي
                 </Link>
               </div>
             ) : (
-              <div className="mt-4 p-3.5 rounded-2xl bg-[#0C1933] border border-sky-400/25 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
+              <div className="mt-4 p-3.5 rounded-2xl bg-[#0C1933] border border-[#F5B731]/25 flex items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-extrabold text-white">وضع التصفح كزائر</p>
                   <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
-                    سجّل دخولك لبدء الشراء والبيع
+                    سجّل دخولك لبدء شحن حسابات التداول
                   </p>
                 </div>
                 <Link
                   href="/login"
                   onClick={() => setDrawerOpen(false)}
-                  className="px-3 py-1.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F5B731] text-slate-950 font-extrabold text-xs inline-flex items-center justify-center whitespace-nowrap shrink-0 hover:bg-amber-400 transition overflow-hidden"
                 >
                   دخول
                 </Link>
@@ -614,12 +623,12 @@ export function AppShell({
                     onClick={() => setDrawerOpen(false)}
                     className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
                       active
-                        ? 'bg-emerald-500/15 text-[#10F5A6] border border-emerald-500/25'
+                        ? 'bg-[#F5B731]/15 text-[#F5B731] border border-[#F5B731]/30'
                         : 'text-slate-300 hover:bg-white/5 hover:text-white'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span>{link.label}</span>
+                    <span className="truncate">{link.label}</span>
                   </Link>
                 );
               })}
@@ -633,9 +642,9 @@ export function AppShell({
                   if (isInstallable) installApp();
                   else setShowIOSGuide(true);
                 }}
-                className="mt-4 w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0CD494] to-[#059669] text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg"
+                className="mt-4 w-full min-h-[44px] py-3 px-4 rounded-xl tl-gold-btn font-bold text-sm flex items-center justify-center gap-2 overflow-hidden"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
                 <span>تثبيت التطبيق على الهاتف</span>
               </button>
             )}
@@ -665,7 +674,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-5 w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+              className="mt-5 w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm overflow-hidden"
             >
               فهمت
             </button>

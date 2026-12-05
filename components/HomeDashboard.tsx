@@ -1,34 +1,45 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpRight,
+  CandlestickChart,
   CheckCircle2,
   ChevronLeft,
   Clock,
   FileText,
-  Gift,
   Headphones,
+  History,
   Info,
   PauseCircle,
-  PlusCircle,
+  Plus,
   RefreshCw,
   ShieldCheck,
-  ShoppingCart,
   TrendingUp,
   User as UserIcon,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import { AppShell } from './AppShell';
+import { PlatformLogo } from './PlatformLogo';
 import { formatNumberEn, formatTripoliDateParts } from '@/lib/format';
+import { buildDefaultTradingPlatforms, parsePlatformOrderMeta } from '@/lib/platforms';
 import { isWalletFundedBuyOrder } from '@/lib/wallet';
-import type { DailyLimitSummary, ExchangeRates, Order, SiteContent, User } from '@/lib/types';
+import type {
+  DailyLimitSummary,
+  ExchangeRates,
+  Order,
+  SiteContent,
+  TradingPlatform,
+  User,
+} from '@/lib/types';
 
 interface HomeDashboardProps {
   initialRates: ExchangeRates;
@@ -38,6 +49,7 @@ interface HomeDashboardProps {
   unreadNotifications: number;
   dailyLimit?: DailyLimitSummary;
   walletBalanceLyd?: number;
+  platforms?: TradingPlatform[];
   isGuest?: boolean;
 }
 
@@ -94,12 +106,17 @@ function formatOrderDate(iso: string) {
 }
 
 function formatMethodLabel(order: Order) {
+  const meta = parsePlatformOrderMeta(order);
   if (order.type === 'sell') {
-    return order.network === 'BEP20' ? 'عبر شبكة BEP20' : 'عبر شبكة TRON';
+    return order.network === 'BEP20' ? 'سحب أرباح · BEP20' : 'سحب أرباح · TRC20';
   }
-  if (isWalletFundedBuyOrder(order)) return 'من رصيد المحفظة';
-  if (order.payment_method === 'lypay') return 'من خلال LYPay';
-  if (order.payment_method === 'onepay') return 'من خلال OnePay';
+  const destHint = meta.deliveryMode === 'uid' ? 'UID' : order.network;
+  if (meta.platformName) {
+    return `${meta.platformName} · ${destHint}`;
+  }
+  if (isWalletFundedBuyOrder(order)) return `من المحفظة · ${destHint}`;
+  if (order.payment_method === 'lypay') return 'LYPay';
+  if (order.payment_method === 'onepay') return 'OnePay';
   return 'تحويل مصرفي';
 }
 
@@ -111,6 +128,7 @@ export function HomeDashboard({
   unreadNotifications,
   dailyLimit,
   walletBalanceLyd = 0,
+  platforms,
   isGuest = false,
 }: HomeDashboardProps) {
   const [syncedRates, setSyncedRates] = useState<ExchangeRates | null>(null);
@@ -119,6 +137,14 @@ export function HomeDashboard({
   const [refreshing, setRefreshing] = useState(false);
   const [pausedNotice, setPausedNotice] = useState<'buy' | 'sell' | 'maintenance' | null>(null);
   const [hoursModalOpen, setHoursModalOpen] = useState(false);
+
+  const visiblePlatforms = useMemo(() => {
+    const list =
+      platforms && platforms.length > 0
+        ? platforms.filter((p) => p.is_active)
+        : buildDefaultTradingPlatforms();
+    return list.slice(0, 8);
+  }, [platforms]);
 
   useEffect(() => {
     if (!isGuest || user) return;
@@ -170,12 +196,8 @@ export function HomeDashboard({
     }
   };
 
-  const shortcuts = [
-    { href: '/orders', label: 'سجل العمليات', icon: FileText, color: 'text-[#0D8BFF]' },
-    { href: '/support', label: 'الدعم الفني', icon: Headphones, color: 'text-[#38BDF8]' },
-    { href: '/security', label: 'أمان وموثوقية', icon: ShieldCheck, color: 'text-[#10F5A6]' },
-    { href: '/rewards', label: 'مكافآت وعروض', icon: Gift, color: 'text-[#0D8BFF]' },
-  ];
+  const canBuy = rates.buy_enabled && !siteContent.maintenance_mode;
+  const canSell = rates.sell_enabled && !siteContent.maintenance_mode;
 
   return (
     <AppShell
@@ -195,7 +217,7 @@ export function HomeDashboard({
           href="/account?reverify=1"
           className="mb-4 rounded-2xl bg-rose-500/15 border border-rose-400/45 p-3.5 flex items-center justify-between gap-3 hover:bg-rose-500/20 transition"
         >
-          <div className="flex items-start gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <AlertTriangle className="w-5 h-5 text-rose-300 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-rose-200">
@@ -206,35 +228,292 @@ export function HomeDashboard({
               </p>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-rose-500 text-white font-bold text-[11px] whitespace-nowrap shrink-0">
+          <span className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-500 text-white font-bold text-[11px] inline-flex items-center justify-center whitespace-nowrap shrink-0 overflow-hidden">
             تحديث الآن
           </span>
         </Link>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Primary Visual Column */}
+        {/* Primary Column matching Mockup 2 Left visual sequence */}
         <div className="lg:col-span-7 space-y-3.5">
-          {/* Welcome & Verification Card */}
-          <Link
-            href={user ? (user.kyc_status === 'verified' ? '/account' : '/account?tab=settings&section=kyc') : '/login'}
-            className="tl-glass-card rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 hover:border-sky-400/35 transition group"
+          {/* 1. Main Wallet Card matching Mockup 2 Left */}
+          <motion.section
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22 }}
+            aria-label="رصيد محفظتك"
+            className="tl-rate-card rounded-3xl p-4 sm:p-5 relative overflow-hidden"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#3B82F6] to-[#1D4ED8] ring-2 ring-sky-300/30 flex items-center justify-center shrink-0 shadow-lg">
-                <UserIcon className="w-6 h-6 text-white" />
+            <div className="flex items-center justify-between gap-3 sm:gap-4">
+              {/* Right Side: Golden Wallet Monogram Badge */}
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#FDE047] via-[#F5B731] to-[#B46E04] p-[1.5px] shadow-[0_10px_25px_rgba(245,183,49,0.34)] shrink-0">
+                <div className="w-full h-full rounded-[14px] bg-[#0B172F] flex flex-col items-center justify-center relative">
+                  <Wallet className="w-7 h-7 text-[#F5B731]" />
+                  <span className="text-[10px] font-black text-[#FDE047] font-[family-name:var(--font-latin)] -mt-0.5">
+                    ZPAY
+                  </span>
+                </div>
+              </div>
+
+              {/* Left Side: LYD Wallet Balance */}
+              <div className="flex-1 text-left min-w-0">
+                <p className="text-xs sm:text-sm font-semibold text-slate-300">رصيد محفظتك</p>
+                <div className="mt-0.5 flex items-baseline justify-end gap-2" dir="ltr">
+                  <span className="text-3xl sm:text-4xl font-extrabold text-white tabular-nums tracking-tight font-[family-name:var(--font-latin)] truncate">
+                    {user ? Number(walletBalanceLyd).toFixed(2) : '0.00'}
+                  </span>
+                  <span className="text-sm sm:text-base font-extrabold text-[#F5B731] font-[family-name:var(--font-latin)] shrink-0">
+                    LYD
+                  </span>
+                </div>
+                <div className="mt-1.5 inline-flex items-center justify-end gap-2 text-xs font-bold text-[#10F5A6]">
+                  <span className="inline-flex items-center gap-1">
+                    <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                    <span>متاح للشحن والسحب</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Live prices.ly Exchange Rates Bar */}
+            <div className="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-3 items-center gap-2">
+              <div className="text-right min-w-0">
+                <span className="text-[10px] text-slate-400 block truncate">سعر الشحن</span>
+                <span className="text-sm sm:text-base font-extrabold text-[#F5B731] tabular-nums font-[family-name:var(--font-latin)]">
+                  {Number(rates.buy_rate).toFixed(3)}{' '}
+                  <span className="text-[10px] text-slate-300">د.ل</span>
+                </span>
+              </div>
+
+              <div className="text-center min-w-0">
+                <span className="text-[10px] text-slate-400 block truncate">سحب الأرباح</span>
+                <span className="text-sm sm:text-base font-extrabold text-[#10F5A6] tabular-nums font-[family-name:var(--font-latin)]">
+                  {Number(rates.sell_rate).toFixed(3)}{' '}
+                  <span className="text-[10px] text-slate-300">د.ل</span>
+                </span>
+              </div>
+
+              <div className="text-left flex justify-end min-w-0">
+                <button
+                  type="button"
+                  onClick={handleRefreshRates}
+                  className="min-h-[38px] h-auto px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full overflow-hidden transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 text-[#F5B731] shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span className="truncate">{rates.source === 'manual' ? 'معتمد' : 'تحديث السعر'}</span>
+                </button>
+              </div>
+            </div>
+          </motion.section>
+
+          {/* 2. Two Primary Buttons matching Mockup 2 Left: Top Up Wallet + Operations History */}
+          <div className="grid grid-cols-2 gap-3">
+            <Link
+              href="/wallet"
+              className="tl-gold-btn min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-extrabold text-xs sm:text-sm min-w-0 overflow-hidden transition active:scale-[0.98] hover:brightness-105"
+            >
+              <span className="w-5 h-5 rounded-full bg-[#071022] text-[#F5B731] flex items-center justify-center shrink-0">
+                <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
+              </span>
+              <span className="truncate">شحن المحفظة</span>
+            </Link>
+
+            <Link
+              href="/orders"
+              className="tl-glass-card min-h-[50px] h-auto rounded-2xl px-3 py-3 flex items-center justify-center gap-2 font-bold text-xs sm:text-sm text-white hover:border-[#F5B731]/40 min-w-0 overflow-hidden transition active:scale-[0.98]"
+            >
+              <History className="w-4 h-4 text-[#F5B731] shrink-0" />
+              <span className="truncate">سجل العمليات</span>
+            </Link>
+          </div>
+
+          {/* 3. Hero Trading Account Funding Banner matching Mockup 2 Left */}
+          <div className="tl-gold-card rounded-3xl p-4 sm:p-5 relative overflow-hidden min-h-[146px] flex items-center justify-between gap-3">
+            {/* Decorative CSS Candlestick Chart Pattern */}
+            <div
+              className="absolute left-3 bottom-0 top-0 flex items-end gap-2 opacity-30 pointer-events-none select-none"
+              aria-hidden="true"
+            >
+              <span className="w-2 h-12 rounded-t bg-[#10F5A6]" />
+              <span className="w-2 h-20 rounded-t bg-[#10F5A6]" />
+              <span className="w-2 h-14 rounded-t bg-rose-400" />
+              <span className="w-2 h-24 rounded-t bg-[#10F5A6]" />
+              <span className="w-2 h-28 rounded-t bg-[#F5B731]" />
+              <span className="w-2 h-16 rounded-t bg-[#10F5A6]" />
+            </div>
+
+            <div className="relative z-10 space-y-2.5 flex-1 min-w-0">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-black text-white leading-tight">
+                  {siteContent.promo_banner_title || 'اشحن حساب تداولك'}
+                </h1>
+                <p className="text-xs sm:text-sm font-bold text-[#F5B731] mt-1">
+                  {siteContent.promo_banner_subtitle || 'وابدأ فرصتك في الأسواق العالمية'}
+                </p>
+              </div>
+
+              {canBuy ? (
+                <Link
+                  href="/platforms"
+                  className="tl-gold-btn min-h-[42px] h-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-extrabold text-xs sm:text-sm overflow-hidden transition active:scale-[0.98]"
+                >
+                  <span>ابدأ الآن</span>
+                  <ChevronLeft className="w-4 h-4 shrink-0" />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
+                  }
+                  className="min-h-[42px] h-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-rose-500/20 border border-rose-400/45 text-rose-200 font-extrabold text-xs sm:text-sm overflow-hidden transition cursor-pointer"
+                >
+                  <span>الشحن متوقف مؤقتاً</span>
+                </button>
+              )}
+            </div>
+
+            <div className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-[#FDE047]/25 to-[#D9920F]/10 border border-[#F5B731]/45 flex items-center justify-center text-[#F5B731] shrink-0 shadow-[0_0_24px_rgba(245,183,49,0.24)]">
+              <CandlestickChart className="w-9 h-9 sm:w-10 sm:h-10" />
+            </div>
+          </div>
+
+          {/* 4. Supported Trading Platforms Grid (4x2 matching Mockup 2 Left) */}
+          <section aria-label="المنصات المدعومة" className="space-y-3 pt-1">
+            <div className="flex items-center gap-3 px-1">
+              <span className="flex-1 h-px bg-gradient-to-r from-transparent to-[#F5B731]/50" />
+              <h2 className="text-sm sm:text-base font-extrabold text-[#F5B731] whitespace-nowrap">
+                المنصات المدعومة
+              </h2>
+              <span className="flex-1 h-px bg-gradient-to-l from-transparent to-[#F5B731]/50" />
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+              {visiblePlatforms.map((platform) => (
+                <Link
+                  key={platform.id}
+                  href={`/buy?platform=${encodeURIComponent(platform.slug)}`}
+                  className="tl-platform-tile rounded-2xl py-3 px-1.5 sm:px-2 flex flex-col items-center justify-center gap-2 text-center hover:border-[#F5B731]/55 active:scale-[0.97] transition group min-h-[94px] min-w-0 overflow-hidden"
+                >
+                  <PlatformLogo platform={platform} size="md" />
+                  <span className="text-[11px] font-extrabold text-slate-100 font-[family-name:var(--font-latin)] truncate w-full group-hover:text-[#F5B731] transition">
+                    {platform.name}
+                  </span>
+                </Link>
+              ))}
+            </div>
+
+            <Link
+              href="/platforms"
+              className="w-full min-h-[48px] h-auto px-4 py-3 rounded-full bg-[#09142B] border border-[#F5B731]/65 hover:bg-[#F5B731]/10 text-[#F5B731] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 overflow-hidden transition"
+            >
+              <span>عرض جميع المنصات</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+            </Link>
+          </section>
+
+          {/* 5. Quick Actions: Direct Platform Funding + Sell / Profit Withdrawal */}
+          <div className="grid grid-cols-2 gap-3 pt-0.5">
+            {canBuy ? (
+              <Link
+                href="/platforms"
+                className="tl-glass-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 border border-[#F5B731]/30 hover:border-[#F5B731]/65 min-w-0 overflow-hidden transition"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-xl bg-[#F5B731]/15 text-[#F5B731] flex items-center justify-center shrink-0">
+                    <Zap className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">شحن حساب تداول</div>
+                    <div className="text-[10px] text-slate-400 truncate">كريبتو وفوركس</div>
+                  </div>
+                </div>
+                <ChevronLeft className="w-4 h-4 text-[#F5B731] shrink-0" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
+                }
+                className="tl-glass-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 opacity-75 min-w-0 overflow-hidden cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
+                    <ArrowDown className="w-4 h-4" />
+                  </span>
+                  <div className="text-right min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">الشحن متوقف</div>
+                    <div className="text-[10px] text-rose-300 truncate">اضغط للتفاصيل</div>
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {canSell ? (
+              <Link
+                href="/sell"
+                className="tl-sell-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 hover:border-[#10F5A6]/60 min-w-0 overflow-hidden transition"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-xl bg-[#10F5A6]/15 text-[#10F5A6] flex items-center justify-center shrink-0">
+                    <ArrowUp className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">سحب أرباح / بيع</div>
+                    <div className="text-[10px] text-slate-400 truncate">استلم بالدينار الليبي</div>
+                  </div>
+                </div>
+                <ChevronLeft className="w-4 h-4 text-[#10F5A6] shrink-0" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'sell')
+                }
+                className="tl-sell-card min-h-[58px] h-auto rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 opacity-75 min-w-0 overflow-hidden cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
+                  <div className="text-right min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">السحب متوقف</div>
+                    <div className="text-[10px] text-rose-300 truncate">اضغط للتفاصيل</div>
+                  </div>
+                </div>
+              </button>
+            )}
+          </div>
+
+          {/* 6. Account / KYC Status Strip */}
+          <Link
+            href={
+              user
+                ? user.kyc_status === 'verified'
+                  ? '/account'
+                  : '/account?tab=settings&section=kyc'
+                : '/login'
+            }
+            className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[#F5B731]/35 transition group"
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#FDE047] to-[#D9920F] flex items-center justify-center text-[#071022] font-black shrink-0">
+                <UserIcon className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                  <span className="text-xs sm:text-sm font-extrabold text-white truncate">
                     {user ? `مرحباً، ${user.full_name}` : 'تصفح كزائر — ZarnixPay'}
-                  </h1>
+                  </span>
                   {user?.kyc_status === 'verified' && (
-                    <CheckCircle2 className="w-4 h-4 text-[#10F5A6] shrink-0 fill-[#10F5A6]/20" />
+                    <CheckCircle2 className="w-4 h-4 text-[#10F5A6] shrink-0" />
                   )}
                 </div>
                 <p
-                  className={`text-xs font-semibold mt-0.5 ${
+                  className={`text-[11px] font-semibold truncate ${
                     user?.kyc_status === 'needs_reverification'
                       ? 'text-rose-300'
                       : user?.kyc_status === 'pending'
@@ -245,255 +524,35 @@ export function HomeDashboard({
                   {user
                     ? user.kyc_status === 'verified'
                       ? `حساب موثق · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '1000'} USDT`
-                      : user.kyc_status === 'needs_reverification'
-                        ? 'مطلوب إعادة توثيق المستندات'
-                        : user.kyc_status === 'pending'
-                          ? `التوثيق قيد المراجعة · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '100'} USDT`
-                          : `حساب أساسي (${dailyLimit?.dailyLimitUsdt ?? 100} USDT/يوم) · وثّق لرفع الحد`
-                    : 'سجّل دخولك برقم الهاتف لإتمام عمليات الشراء والبيع'}
+                      : user.kyc_status === 'pending'
+                        ? `قيد المراجعة · المتاح اليوم ${dailyLimit ? `${dailyLimit.remainingUsdt.toFixed(0)}/${dailyLimit.dailyLimitUsdt}` : '100'} USDT`
+                        : `الحد اليومي ${dailyLimit?.dailyLimitUsdt ?? 100} USDT · وثّق حسابك لرفع الحد`
+                    : 'سجّل دخولك برقم الهاتف لشحن حسابات التداول في ثوانٍ'}
                 </p>
               </div>
             </div>
             {user ? (
-              <ChevronLeft className="w-5 h-5 text-slate-300 group-hover:-translate-x-0.5 transition-transform shrink-0" />
+              <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:-translate-x-0.5 transition-transform shrink-0" />
             ) : (
-              <span className="px-3 py-1.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs whitespace-nowrap shrink-0">
+              <span className="min-h-[36px] px-3 py-1.5 rounded-xl tl-gold-btn font-extrabold text-[11px] inline-flex items-center justify-center whitespace-nowrap shrink-0 overflow-hidden">
                 دخول / تسجيل
               </span>
             )}
           </Link>
 
-          {/* Currency Rates Card */}
-          <motion.section
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-            aria-label="أسعار الصرف المباشرة"
-            className="tl-rate-card rounded-3xl p-4 sm:p-5 relative overflow-hidden"
-          >
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleRefreshRates}
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-[#10F5A6]/40 text-xs font-semibold text-emerald-100 hover:bg-emerald-900/80 transition"
-              >
-                <span className="w-2 h-2 rounded-full bg-[#10F5A6]" />
-                <span>{rates.source === 'manual' ? 'سعر معتمد' : 'محدث الآن'}</span>
-                <RefreshCw className={`w-3.5 h-3.5 text-[#10F5A6] ${refreshing ? 'animate-spin' : ''}`} />
-              </button>
-
-              <div className="flex items-end gap-1 text-[#10F5A6]/90" aria-hidden="true">
-                <div className="flex flex-col items-end">
-                  <TrendingUp className="w-8 h-8 stroke-[2.5]" />
-                  <div className="flex items-end gap-1 -mt-2">
-                    <span className="w-1.5 h-2.5 rounded-t bg-[#10F5A6]/80" />
-                    <span className="w-1.5 h-4 rounded-t bg-[#10F5A6]/90" />
-                    <span className="w-1.5 h-6 rounded-t bg-[#10F5A6]" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 items-center my-4 relative">
-              <div className="absolute left-1/2 top-2 bottom-2 w-px bg-white/15" />
-
-              {/* Buy Rate (Right in RTL) */}
-              <div className="text-center px-2">
-                <p className="text-xs sm:text-sm font-semibold text-slate-200">سعر الشراء</p>
-                <div className="mt-1 text-3xl sm:text-4xl font-extrabold text-[#10F5A6] tabular-nums tracking-tight font-[family-name:var(--font-latin)]">
-                  {Number(rates.buy_rate).toFixed(3)}
-                </div>
-                <div className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-bold text-slate-100">
-                  <span>د.ل</span>
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 border border-[#10F5A6]/40 flex items-center justify-center text-[#10F5A6]">
-                    <ArrowUp className="w-3 h-3" />
-                  </span>
-                </div>
-              </div>
-
-              {/* Sell Rate (Left in RTL) */}
-              <div className="text-center px-2">
-                <p className="text-xs sm:text-sm font-semibold text-slate-200">سعر البيع</p>
-                <div className="mt-1 text-3xl sm:text-4xl font-extrabold text-white tabular-nums tracking-tight font-[family-name:var(--font-latin)]">
-                  {Number(rates.sell_rate).toFixed(3)}
-                </div>
-                <div className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-bold text-slate-100">
-                  <span>د.ل</span>
-                  <span className="w-5 h-5 rounded-full bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-400">
-                    <ArrowDown className="w-3 h-3" />
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-center text-[11px] sm:text-xs text-slate-200/90 font-medium">
-              سعر الصرف المباشر في السوق الليبي + هامش المنصة
-            </p>
-          </motion.section>
-
-          {/* Wallet Balance & Quick Top-up Strip */}
-          {user ? (
-            <div className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/20">
-              <Link href="/wallet" className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-slate-300">رصيد المحفظة المتاح</p>
-                  <p className="text-base font-extrabold text-white tabular-nums leading-tight mt-0.5">
-                    {Number(walletBalanceLyd).toFixed(3)}{' '}
-                    <span className="text-xs font-bold text-[#10F5A6]">د.ل</span>
-                  </p>
-                </div>
-              </Link>
-
-              <Link
-                href="/wallet"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-[#10F5A6]/40 text-[#10F5A6] font-extrabold text-xs inline-flex items-center gap-1.5 transition shrink-0"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>شحن المحفظة</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="tl-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/20">
-              <Link href="/wallet" className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6] shrink-0">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-white">محفظة الدينار الليبي</p>
-                  <p className="text-[11px] text-slate-300 truncate mt-0.5">
-                    اشحن بالدينار واشترِ USDT في ثوانٍ
-                  </p>
-                </div>
-              </Link>
-
-              <Link
-                href="/wallet"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-[#10F5A6]/40 text-[#10F5A6] font-extrabold text-xs inline-flex items-center gap-1.5 transition shrink-0"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>شحن المحفظة</span>
-              </Link>
-            </div>
-          )}
-
-          {/* Two Primary Action Cards: Buy & Sell USDT */}
-          <div className="grid grid-cols-2 gap-3.5">
-            {(() => {
-              const canBuy = rates.buy_enabled && !siteContent.maintenance_mode;
-              const canSell = rates.sell_enabled && !siteContent.maintenance_mode;
-              const buyContent = (
-                <>
-                  <div className="w-11 h-11 rounded-full bg-white text-[#058E69] flex items-center justify-center shadow-md mb-2.5">
-                    <ArrowDown className="w-6 h-6 stroke-[2.5]" />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
-                      شراء USDT
-                    </span>
-                    <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] sm:text-xs text-emerald-50 font-medium">
-                    {siteContent.maintenance_mode
-                      ? 'المنصة قيد الصيانة'
-                      : rates.buy_enabled
-                        ? 'اشترِ مباشرة من رصيد محفظتك'
-                        : 'الشراء متوقف مؤقتاً'}
-                  </p>
-                </>
-              );
-              const sellContent = (
-                <>
-                  <div className="w-11 h-11 rounded-full bg-white text-[#0043BD] flex items-center justify-center shadow-md mb-2.5">
-                    <ArrowUpRight className="w-6 h-6 stroke-[2.5]" />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
-                      بيع USDT
-                    </span>
-                    <span className="w-5 h-5 rounded-full bg-white/25 border border-white/40 flex items-center justify-center text-white">
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] sm:text-xs text-sky-50 font-medium">
-                    {siteContent.maintenance_mode
-                      ? 'المنصة قيد الصيانة'
-                      : rates.sell_enabled
-                        ? 'أرسل USDT واستلم دينارك'
-                        : 'البيع متوقف مؤقتاً'}
-                  </p>
-                </>
-              );
-
-              return (
-                <>
-                  {canBuy ? (
-                    <Link
-                      href="/buy"
-                      className="tl-buy-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] hover:brightness-105"
-                    >
-                      {buyContent}
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
-                      }
-                      aria-disabled="true"
-                      className="tl-buy-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] opacity-70 hover:opacity-90 cursor-pointer relative"
-                    >
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/50 text-[10px] font-bold text-rose-200">
-                        متوقف
-                      </span>
-                      {buyContent}
-                    </button>
-                  )}
-
-                  {canSell ? (
-                    <Link
-                      href="/sell"
-                      className="tl-sell-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] hover:brightness-105"
-                    >
-                      {sellContent}
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'sell')
-                      }
-                      aria-disabled="true"
-                      className="tl-sell-card rounded-3xl p-4 flex flex-col items-center text-center transition active:scale-[0.98] opacity-70 hover:opacity-90 cursor-pointer relative"
-                    >
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/50 text-[10px] font-bold text-rose-200">
-                        متوقف
-                      </span>
-                      {sellContent}
-                    </button>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-
-          {/* Daily Working Hours Bar with Info Trigger */}
+          {/* 7. Daily Working Hours Bar with Info Trigger */}
           <div className="tl-glass-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-[#10F5A6]/30 flex items-center justify-center text-[#10F5A6] shrink-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-xl bg-[#F5B731]/12 border border-[#F5B731]/30 flex items-center justify-center text-[#F5B731] shrink-0">
                 <Clock className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white leading-snug">
-                  مواعيد العمل للشراء والبيع
+                  مواعيد العمل للشحن والسحب
                 </p>
                 <p className="text-[11px] sm:text-xs font-medium text-slate-300 leading-snug mt-0.5 tabular-nums">
-                  يومياً من الساعة <span className="text-[#10F5A6] font-bold">10 صباحاً</span> إلى{' '}
-                  <span className="text-[#10F5A6] font-bold">10 مساءً</span>
+                  يومياً من الساعة <span className="text-[#F5B731] font-bold">10 صباحاً</span> إلى{' '}
+                  <span className="text-[#F5B731] font-bold">10 مساءً</span>
                 </p>
               </div>
             </div>
@@ -503,75 +562,22 @@ export function HomeDashboard({
               onClick={() => setHoursModalOpen(true)}
               aria-label="توضيح التعامل مع الطلبات خارج أوقات الدوام"
               title="توضيح الطلبات خارج أوقات الدوام"
-              className="min-h-[44px] min-w-[44px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/30 text-sky-300 flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10F5A6]"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[#F5B731] flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer"
             >
               <Info className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Four Quick Shortcuts */}
-          <div className="grid grid-cols-4 gap-2.5">
-            {shortcuts.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="tl-shortcut-card rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-2 text-center hover:border-sky-400/40 active:opacity-90 transition-colors min-h-[76px] [contain:layout_paint]"
-                >
-                  <Icon className={`w-6 h-6 ${item.color}`} />
-                  <span className="text-[11px] font-semibold text-slate-200 leading-tight whitespace-nowrap">
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Promotional Banner */}
-          <div className="relative isolate [contain:layout_paint] rounded-2xl overflow-hidden border border-indigo-400/40 shadow-[0_12px_30px_rgba(0,0,0,0.5)] min-h-[104px] flex items-center justify-center bg-[#060E20]">
-            <img
-              src={siteContent.promo_banner_image_url || '/images/promo-banner.jpg'}
-              alt={`${siteContent.promo_banner_title} ${siteContent.promo_banner_subtitle}`}
-              draggable={false}
-              decoding="async"
-              className="absolute inset-0 w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#060F24]/45 via-[#050C1E]/80 to-[#060F24]/45" />
-            <div className="relative z-10 text-center px-6 py-3">
-              <p className="text-lg sm:text-xl font-extrabold text-white [text-shadow:0_2px_8px_rgba(0,0,0,0.75)]">
-                {siteContent.promo_banner_title}
-              </p>
-              <p className="text-lg sm:text-xl font-extrabold text-[#10F5A6] [text-shadow:0_2px_8px_rgba(0,0,0,0.75)] leading-tight">
-                {siteContent.promo_banner_subtitle}
-              </p>
-              <svg
-                className="w-28 h-2.5 mx-auto mt-1 text-amber-400"
-                viewBox="0 0 120 12"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M4 9C35 2 85 2 116 7"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-          </div>
-
-          {/* Latest Operations */}
+          {/* 8. Latest Operations (Refactored responsive 2-side card so text never overflows) */}
           <section aria-label="آخر العمليات" className="pt-1">
             <div className="flex items-center justify-between mb-2.5 px-1">
               <div className="flex items-center gap-2 text-white">
-                <Clock className="w-4 h-4 text-slate-300" />
+                <FileText className="w-4 h-4 text-[#F5B731]" />
                 <h2 className="text-sm sm:text-base font-bold">آخر العمليات</h2>
               </div>
               <Link
                 href="/orders"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 transition"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#F5B731] hover:underline transition"
               >
                 <span>عرض الكل</span>
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -583,87 +589,74 @@ export function HomeDashboard({
                 {recentOrders.slice(0, 3).map((order) => {
                   const { dateStr, timeStr } = formatOrderDate(order.created_at);
                   const badge = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.pending_review;
+                  const meta = parsePlatformOrderMeta(order);
                   return (
                     <Link
                       key={order.id}
                       href={`/orders/${order.id}`}
-                      className="tl-glass-card rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5 hover:border-emerald-400/35 transition"
+                      className="tl-glass-card rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3 hover:border-[#F5B731]/40 transition overflow-hidden"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-400/40 flex items-center justify-center text-[#10F5A6] shrink-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-full bg-[#F5B731]/12 border border-[#F5B731]/35 flex items-center justify-center text-[#F5B731] shrink-0">
                           {order.type === 'buy' ? (
-                            <ShoppingCart className="w-4 h-4" />
+                            <Zap className="w-4 h-4" />
                           ) : (
-                            <ArrowUpRight className="w-4 h-4" />
+                            <ArrowUpRight className="w-4 h-4 text-[#10F5A6]" />
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-300 tabular-nums font-[family-name:var(--font-latin)] leading-tight shrink-0">
-                          <div>{dateStr}</div>
-                          <div className="text-slate-400">{timeStr}</div>
+                        <div className="min-w-0 flex-1 text-right">
+                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                            {order.type === 'buy'
+                              ? meta.platformName
+                                ? `شحن ${meta.platformName}`
+                                : 'شحن حساب تداول'
+                              : 'سحب أرباح (بيع)'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
+                            {formatMethodLabel(order)} · {dateStr} {timeStr}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="h-7 w-px bg-white/10 shrink-0" />
-
-                      <div className="text-center shrink-0">
-                        <div className="text-sm sm:text-base font-extrabold text-[#10F5A6] tabular-nums font-[family-name:var(--font-latin)]">
-                          {Number(order.usdt_amount).toFixed(2)}
+                      <div className="flex flex-col items-end gap-1 shrink-0 text-left">
+                        <div className="text-xs sm:text-sm font-extrabold text-[#F5B731] tabular-nums font-[family-name:var(--font-latin)] whitespace-nowrap">
+                          {Number(order.usdt_amount).toFixed(2)} USDT
                         </div>
-                        <div className="text-[10px] text-slate-400">USDT</div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${badge.bg} ${badge.text} ${badge.border}`}
+                        >
+                          {badge.label}
+                        </span>
                       </div>
-
-                      <div className="h-7 w-px bg-white/10 shrink-0" />
-
-                      <div className="min-w-0 text-right">
-                        <div className="text-xs sm:text-sm font-bold text-white truncate">
-                          {order.type === 'buy' ? 'شراء USDT' : 'بيع USDT'}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {formatMethodLabel(order)}
-                        </div>
-                      </div>
-
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${badge.bg} ${badge.text} ${badge.border}`}
-                      >
-                        {badge.label}
-                      </span>
                     </Link>
                   );
                 })}
               </div>
             ) : (
-              <div className="tl-glass-card rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="tl-glass-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white">
                     {user ? 'لا توجد عمليات مسجلة بعد' : 'سجل دخولك لمتابعة عملياتك'}
                   </p>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {user
-                      ? 'يمكنك شحن محفظتك بالدينار أو بدء عملية شراء أو بيع USDT الآن.'
-                      : 'تحقق برقم هاتفك عبر رمز التحقق لإنشاء ومتابعة طلباتك.'}
+                      ? 'اشحن محفظتك بالدينار ثم اختر منصة التداول لبدء الشحن الفوري.'
+                      : 'تحقق برقم هاتفك عبر رمز التحقق لإنشاء ومتابعة طلبات الشحن.'}
                   </p>
                 </div>
                 {!user ? (
                   <Link
                     href="/login"
-                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                    className="min-h-[40px] px-4 py-2 rounded-xl tl-gold-btn font-bold text-xs inline-flex items-center justify-center whitespace-nowrap shrink-0 overflow-hidden"
                   >
                     تسجيل الدخول
                   </Link>
-                ) : rates.buy_enabled && !siteContent.maintenance_mode ? (
+                ) : canBuy ? (
                   <Link
-                    href="/buy"
-                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
+                    href="/platforms"
+                    className="min-h-[40px] px-4 py-2 rounded-xl tl-gold-btn font-bold text-xs inline-flex items-center justify-center whitespace-nowrap shrink-0 overflow-hidden"
                   >
-                    ابدأ الآن
-                  </Link>
-                ) : rates.sell_enabled && !siteContent.maintenance_mode ? (
-                  <Link
-                    href="/sell"
-                    className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-emerald-400 transition"
-                  >
-                    ابدأ الآن
+                    ابدأ الشحن
                   </Link>
                 ) : (
                   <button
@@ -671,9 +664,9 @@ export function HomeDashboard({
                     onClick={() =>
                       setPausedNotice(siteContent.maintenance_mode ? 'maintenance' : 'buy')
                     }
-                    className="px-4 py-2 rounded-xl bg-white/10 text-slate-200 font-bold text-xs whitespace-nowrap shrink-0 hover:bg-white/15 transition"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 text-slate-200 font-bold text-xs inline-flex items-center justify-center whitespace-nowrap shrink-0 hover:bg-white/15 transition overflow-hidden"
                   >
-                    ابدأ الآن
+                    التفاصيل
                   </button>
                 )}
               </div>
@@ -684,19 +677,31 @@ export function HomeDashboard({
         {/* Desktop Companion Panel */}
         <aside className="hidden lg:block lg:col-span-5 space-y-4">
           <div className="tl-glass-card rounded-3xl p-5 space-y-4">
-            <h2 className="text-base font-extrabold text-white">محفظة دينار للشراء السريع وتداول آمن</h2>
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-[#F5B731]/15 border border-[#F5B731]/35 flex items-center justify-center text-[#F5B731]">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-white">
+                  تمويل حسابات التداول العالمية بسهولة
+                </h2>
+                <p className="text-[11px] text-[#F5B731] font-bold">
+                  ZarnixPay — Trade Account Funding
+                </p>
+              </div>
+            </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              اشحن محفظتك بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، واشترِ USDT مباشرة في ثوانٍ على شبكة BNB Smart Chain (BEP20) أو TRON (TRC20)، مع إبقاء عمليات البيع مباشرة لحسابك المصرفي ومراجعة يدوية دقيقة لكل معاملة.
+              اشحن محفظتك بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، ثم اختر منصة العملات الرقمية أو الفوركس التي تتداول بها واشحن حسابك عبر معرّف الحساب (UID) أو عنوان المحفظة (BEP20 / TRC20) بأسعار محدثة لحظياً.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div className="rounded-2xl bg-[#071124] border border-white/10 p-3">
-                <div className="text-[11px] text-slate-400">الحد الأدنى للطلب</div>
+                <div className="text-[11px] text-slate-400">الحد الأدنى للشحن</div>
                 <div className="text-base font-bold text-white tabular-nums mt-0.5">
                   {rates.min_order_usdt} USDT
                 </div>
               </div>
               <div className="rounded-2xl bg-[#071124] border border-white/10 p-3">
-                <div className="text-[11px] text-slate-400">الحد الأقصى للطلب</div>
+                <div className="text-[11px] text-slate-400">الحد الأقصى للشحن</div>
                 <div className="text-base font-bold text-white tabular-nums mt-0.5">
                   {formatNumberEn(rates.max_order_usdt)} USDT
                 </div>
@@ -704,7 +709,7 @@ export function HomeDashboard({
             </div>
             <div className="border-t border-white/10 pt-3 flex flex-wrap gap-3 text-xs text-slate-300">
               {[
-                { slug: 'how-it-works', label: 'آلية الشراء والبيع' },
+                { slug: 'how-it-works', label: 'آلية الشحن والسحب' },
                 { slug: 'about', label: 'من نحن' },
                 { slug: 'faq', label: 'الأسئلة الشائعة' },
                 { slug: 'terms', label: 'الشروط والأحكام' },
@@ -714,7 +719,7 @@ export function HomeDashboard({
                 .filter((p) => siteContent.public_pages_json?.[p.slug]?.is_visible !== false)
                 .map((p, idx, arr) => (
                   <React.Fragment key={p.slug}>
-                    <Link href={`/${p.slug}`} className="hover:text-[#10F5A6] transition">
+                    <Link href={`/${p.slug}`} className="hover:text-[#F5B731] transition">
                       {p.label}
                     </Link>
                     {idx < arr.length - 1 && <span>·</span>}
@@ -727,37 +732,38 @@ export function HomeDashboard({
             <h3 className="text-sm font-bold text-white">روابط سريعة ومساعدة</h3>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <Link
-                href="/notifications"
-                className="rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-emerald-400/40 transition flex items-center justify-between"
+                href="/platforms"
+                className="min-h-[42px] rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-[#F5B731]/40 transition flex items-center justify-between gap-2 overflow-hidden"
               >
-                <span>مركز الإشعارات</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="truncate">جميع المنصات</span>
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
               </Link>
               <Link
                 href="/contact"
-                className="rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-emerald-400/40 transition flex items-center justify-between"
+                className="min-h-[42px] rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-[#F5B731]/40 transition flex items-center justify-between gap-2 overflow-hidden"
               >
-                <span>اتصل بنا والدعم</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="truncate">الدعم المباشر</span>
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+              </Link>
+              <Link
+                href="/referrals"
+                className="min-h-[42px] rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-[#F5B731]/40 transition flex items-center justify-between gap-2 overflow-hidden"
+              >
+                <span className="truncate">برنامج الإحالات</span>
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
               </Link>
               <Link
                 href="/stats"
-                className="rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-emerald-400/40 transition flex items-center justify-between"
+                className="min-h-[42px] rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-[#F5B731]/40 transition flex items-center justify-between gap-2 overflow-hidden"
               >
-                <span>الإحصائيات المباشرة</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </Link>
-              <Link
-                href="/how-it-works"
-                className="rounded-xl bg-[#071124] border border-white/10 px-3 py-2.5 text-slate-200 hover:border-emerald-400/40 transition flex items-center justify-between"
-              >
-                <span>آلية الشراء والبيع</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="truncate">الإحصائيات المباشرة</span>
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
               </Link>
             </div>
           </div>
         </aside>
       </div>
+
       {/* Paused Trading / Maintenance Notice Modal */}
       {pausedNotice && (
         <div
@@ -785,16 +791,16 @@ export function HomeDashboard({
                 {pausedNotice === 'maintenance'
                   ? 'المنصة في وضع الصيانة حالياً'
                   : pausedNotice === 'buy'
-                    ? 'عمليات الشراء متوقفة مؤقتاً'
-                    : 'عمليات البيع متوقفة مؤقتاً'}
+                    ? 'عمليات الشحن متوقفة مؤقتاً'
+                    : 'عمليات السحب متوقفة مؤقتاً'}
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
                 {pausedNotice === 'maintenance'
                   ? siteContent.maintenance_message ||
                     'يجري العمل حالياً على صيانة المنصة وتحديث الخدمات، يرجى المحاولة لاحقاً.'
                   : pausedNotice === 'buy'
-                    ? 'عذراً، تم إيقاف استقبال طلبات شراء USDT مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً أو متابعة الإشعارات.'
-                    : 'عذراً، تم إيقاف استقبال طلبات بيع USDT مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً أو متابعة الإشعارات.'}
+                    ? 'عذراً، تم إيقاف استقبال طلبات شحن حسابات التداول مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً أو متابعة الإشعارات.'
+                    : 'عذراً، تم إيقاف استقبال طلبات سحب الأرباح (بيع USDT) مؤقتاً من قبل إدارة ZarnixPay. يرجى المحاولة لاحقاً.'}
               </p>
             </div>
 
@@ -802,16 +808,16 @@ export function HomeDashboard({
               <button
                 type="button"
                 onClick={() => setPausedNotice(null)}
-                className="flex-1 py-2.5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs hover:bg-emerald-400 transition"
+                className="flex-1 min-h-[42px] py-2.5 px-4 rounded-xl tl-gold-btn font-extrabold text-xs overflow-hidden"
               >
                 حسناً، فهمت
               </button>
               <Link
                 href="/contact"
                 onClick={() => setPausedNotice(null)}
-                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+                className="flex-1 min-h-[42px] py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 overflow-hidden transition"
               >
-                <Headphones className="w-3.5 h-3.5" />
+                <Headphones className="w-3.5 h-3.5 shrink-0" />
                 <span>الدعم الفني</span>
               </Link>
             </div>
@@ -834,18 +840,18 @@ export function HomeDashboard({
             initial={{ opacity: 0, scale: 0.96, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.16 }}
-            className="w-full max-w-sm rounded-3xl bg-[#09152E] border border-[#10F5A6]/35 p-6 shadow-2xl space-y-4 text-center relative"
+            className="w-full max-w-sm rounded-3xl bg-[#09152E] border border-[#F5B731]/35 p-6 shadow-2xl space-y-4 text-center relative"
           >
             <button
               type="button"
               onClick={() => setHoursModalOpen(false)}
               aria-label="إغلاق"
-              className="absolute top-3 left-3 min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10F5A6]"
+              className="absolute top-3 left-3 min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-[#10F5A6]/35 flex items-center justify-center text-[#10F5A6]">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F5B731]/15 border border-[#F5B731]/35 flex items-center justify-center text-[#F5B731]">
               <Clock className="w-7 h-7" />
             </div>
 
@@ -853,15 +859,15 @@ export function HomeDashboard({
               <h3 id="working-hours-modal-title" className="text-base font-extrabold text-white">
                 مواعيد العمل والطلبات خارج الدوام
               </h3>
-              <p className="text-xs font-semibold text-[#10F5A6] tabular-nums">
+              <p className="text-xs font-semibold text-[#F5B731] tabular-nums">
                 يومياً من الساعة 10:00 صباحاً حتى 10:00 مساءً
               </p>
               <p className="text-xs text-slate-200 leading-relaxed">
-                حتى في حال قيامك بعملية شراء أو بيع خارج أوقات الدوام المحددة،{' '}
-                <span className="text-white font-bold">لن تفقد مالك أبداً</span>؛ يتم تسجيل طلبك وحفظه بأمان في النظام، وسيتم التعامل معه ومراجعته وتنفيذه فور بدء الدوام.
+                حتى في حال قيامك بطلب شحن أو سحب خارج أوقات الدوام المحددة،{' '}
+                <span className="text-white font-bold">لن تفقد مالك أبداً</span>؛ يتم تسجيل طلبك وحفظه بأمان في النظام، وسيتم مراجعته وتنفيذه فور بدء الدوام.
               </p>
-              <p className="text-xs font-semibold text-sky-300 pt-1">
-                شكراً لثقتكم بنا — تحياتي للجميع
+              <p className="text-xs font-semibold text-[#10F5A6] pt-1">
+                شكراً لثقتكم بنا — فريق ZarnixPay
               </p>
             </div>
 
@@ -869,7 +875,7 @@ export function HomeDashboard({
               <button
                 type="button"
                 onClick={() => setHoursModalOpen(false)}
-                className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs hover:bg-emerald-400 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="w-full min-h-[44px] py-2.5 px-5 rounded-xl tl-gold-btn font-extrabold text-xs cursor-pointer overflow-hidden"
               >
                 حسناً، فهمت
               </button>

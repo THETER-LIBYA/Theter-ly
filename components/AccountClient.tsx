@@ -283,13 +283,13 @@ export function AccountClient({
               viewMode === 'settings' ? setViewMode('overview') : openSettings('kyc')
             }
             aria-label={viewMode === 'settings' ? 'إغلاق الإعدادات' : 'فتح إعدادات الحساب'}
-            className={`px-3 py-2.5 rounded-2xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition ${
+            className={`min-h-[42px] h-auto px-3 py-2 rounded-2xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 overflow-hidden transition ${
               viewMode === 'settings'
                 ? 'bg-[#10F5A6] text-slate-950 border-[#10F5A6]'
                 : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
             }`}
           >
-            <Settings className={`w-4 h-4 ${viewMode === 'settings' ? 'rotate-45' : ''} transition-transform`} />
+            <Settings className={`w-4 h-4 shrink-0 ${viewMode === 'settings' ? 'rotate-45' : ''} transition-transform`} />
             <span className="hidden sm:inline">
               {viewMode === 'settings' ? 'الملف الشخصي' : 'الإعدادات'}
             </span>
@@ -420,7 +420,7 @@ export function AccountClient({
                 <button
                   type="button"
                   onClick={() => openSettings('kyc')}
-                  className="px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs whitespace-nowrap hover:bg-emerald-400 transition shrink-0"
+                  className="min-h-[42px] h-auto px-4 py-2 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs inline-flex items-center justify-center whitespace-nowrap hover:bg-emerald-400 transition shrink-0 overflow-hidden"
                 >
                   {dailyLimit.isPendingKyc ? 'متابعة حالة التوثيق' : 'وثّق حسابك الآن'}
                 </button>
@@ -464,7 +464,7 @@ export function AccountClient({
             </div>
 
             {referralSummary?.code && (
-              <div className="rounded-2xl bg-[#071124] border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="rounded-2xl bg-[#071124] border border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[10px] text-slate-400">كود الدعوة الخاص بك</div>
                   <div className="text-sm font-mono font-extrabold text-[#10F5A6] tracking-wider" dir="ltr">
@@ -474,9 +474,9 @@ export function AccountClient({
                 <button
                   type="button"
                   onClick={handleCopyReferralLink}
-                  className="px-3 py-1.5 rounded-xl bg-[#10F5A6]/15 hover:bg-[#10F5A6]/25 border border-[#10F5A6]/35 text-[#10F5A6] text-xs font-extrabold inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                  className="min-h-[38px] h-auto px-3 py-1.5 rounded-xl bg-[#10F5A6]/15 hover:bg-[#10F5A6]/25 border border-[#10F5A6]/35 text-[#10F5A6] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition shrink-0 overflow-hidden cursor-pointer"
                 >
-                  {copiedRef ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedRef ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                   <span>{copiedRef ? 'تم نسخ الرابط' : 'نسخ رابط الدعوة'}</span>
                 </button>
               </div>
@@ -508,23 +508,23 @@ export function AccountClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <Link
                 href="/referrals"
-                className="w-full py-2.5 px-4 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs flex items-center justify-between hover:bg-emerald-400 transition"
+                className="w-full min-h-[44px] h-auto py-2.5 px-4 rounded-xl bg-[#10F5A6] text-slate-950 font-extrabold text-xs flex items-center justify-between gap-2 hover:bg-emerald-400 overflow-hidden transition"
               >
-                <span className="flex items-center gap-2">
-                  <Gift className="w-4 h-4" />
-                  <span>لوحة الإحالات والأرباح</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span className="truncate">لوحة الإحالات والأرباح</span>
                 </span>
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 shrink-0" />
               </Link>
               <Link
                 href="/rewards"
-                className="w-full py-2.5 px-4 rounded-xl bg-[#071124] border border-white/15 text-white font-bold text-xs flex items-center justify-between hover:border-sky-400/45 transition"
+                className="w-full min-h-[44px] h-auto py-2.5 px-4 rounded-xl bg-[#071124] border border-white/15 text-white font-bold text-xs flex items-center justify-between gap-2 hover:border-sky-400/45 overflow-hidden transition"
               >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-sky-400" />
-                  <span>المكافآت والعروض والمزايا</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span className="truncate">المكافآت والعروض والمزايا</span>
                 </span>
-                <ChevronLeft className="w-4 h-4 text-slate-400" />
+                <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
               </Link>
             </div>
           </div>
@@ -534,54 +534,54 @@ export function AccountClient({
             <button
               type="button"
               onClick={() => openSettings('kyc')}
-              className="w-full py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between hover:border-[#10F5A6]/45 transition"
+              className="w-full min-h-[48px] h-auto py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between gap-3 text-right hover:border-[#10F5A6]/45 overflow-hidden transition"
             >
-              <span className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-[#10F5A6]" />
-                <span>إعدادات الحساب (التوثيق، البيانات، الأمان والبصمة)</span>
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Settings className="w-4 h-4 text-[#10F5A6] shrink-0" />
+                <span className="leading-snug">إعدادات الحساب (التوثيق، البيانات، الأمان والبصمة)</span>
               </span>
-              <ChevronLeft className="w-4 h-4 text-slate-400" />
+              <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
             </button>
 
             <Link
               href="/orders"
-              className="w-full py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between hover:border-emerald-400/40 transition"
+              className="w-full min-h-[48px] h-auto py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between gap-3 hover:border-emerald-400/40 overflow-hidden transition"
             >
-              <span className="flex items-center gap-2.5">
-                <FileText className="w-4 h-4 text-sky-400" />
-                <span>سجل العمليات والطلبات</span>
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                <FileText className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="truncate">سجل العمليات والطلبات</span>
               </span>
-              <ChevronLeft className="w-4 h-4 text-slate-400" />
+              <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
             </Link>
 
             <Link
               href="/stats"
-              className="w-full py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between hover:border-emerald-400/40 transition"
+              className="w-full min-h-[48px] h-auto py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between gap-3 hover:border-emerald-400/40 overflow-hidden transition"
             >
-              <span className="flex items-center gap-2.5">
-                <BarChart3 className="w-4 h-4 text-[#10F5A6]" />
-                <span>إحصائيات التداول الشخصية</span>
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                <BarChart3 className="w-4 h-4 text-[#10F5A6] shrink-0" />
+                <span className="truncate">إحصائيات التداول الشخصية</span>
               </span>
-              <ChevronLeft className="w-4 h-4 text-slate-400" />
+              <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
             </Link>
 
             <Link
               href="/contact"
-              className="w-full py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between hover:border-emerald-400/40 transition"
+              className="w-full min-h-[48px] h-auto py-3 px-4 rounded-xl bg-[#071124] border border-white/10 text-sm font-bold text-white flex items-center justify-between gap-3 hover:border-emerald-400/40 overflow-hidden transition"
             >
-              <span className="flex items-center gap-2.5">
-                <Headphones className="w-4 h-4 text-sky-400" />
-                <span>الدعم الفني والتواصل</span>
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Headphones className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="truncate">الدعم الفني والتواصل</span>
               </span>
-              <ChevronLeft className="w-4 h-4 text-slate-400" />
+              <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
             </Link>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full py-3 px-4 rounded-xl bg-rose-500/15 border border-rose-400/35 text-sm font-bold text-rose-300 flex items-center justify-center gap-2 hover:bg-rose-500/20 transition mt-2"
+              className="w-full min-h-[48px] h-auto py-3 px-4 rounded-xl bg-rose-500/15 border border-rose-400/35 text-sm font-bold text-rose-300 flex items-center justify-center gap-2 hover:bg-rose-500/20 overflow-hidden transition mt-2"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 shrink-0" />
               <span>تسجيل الخروج</span>
             </button>
           </div>
@@ -618,7 +618,7 @@ export function AccountClient({
                       setMsg('');
                       setErr('');
                     }}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    className={`min-h-[44px] h-auto py-2.5 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden transition ${
                       active
                         ? 'bg-[#10F5A6] text-slate-950 border-[#10F5A6]'
                         : 'bg-[#071124] border-white/10 text-slate-300 hover:border-white/25'

@@ -52,6 +52,7 @@ import {
   type SiteContent,
   STAFF_ROLE_LABELS,
   type SupportMessage,
+  type TradingPlatform,
   type WalletControlSettings,
 } from '@/lib/types';
 import { AdminAnalyticsTab } from './AdminAnalyticsTab';
@@ -135,6 +136,7 @@ export function AdminDashboard() {
   const [rates, setRates] = useState<ExchangeRates | null>(null);
   const [accounts, setAccounts] = useState<PaymentAccount[]>([]);
   const [wallets, setWallets] = useState<PlatformWallet[]>([]);
+  const [platforms, setPlatforms] = useState<TradingPlatform[]>([]);
   const [users, setUsers] = useState<EnrichedAdminUser[]>([]);
   const [recipients, setRecipients] = useState<NotificationRecipient[]>([]);
   const [templates, setTemplates] = useState<NotificationTemplate[]>([]);
@@ -277,6 +279,15 @@ export function AdminDashboard() {
           }),
           fetch('/api/admin/wallets', { cache: 'no-store' }).then(async (res) => {
             if (res.ok) setWallets(((await res.json()) as { wallets: PlatformWallet[] }).wallets || []);
+          })
+        );
+      }
+      if (perms.has('payments') || perms.has('rates')) {
+        tasks.push(
+          fetch('/api/admin/platforms', { cache: 'no-store' }).then(async (res) => {
+            if (res.ok) {
+              setPlatforms(((await res.json()) as { platforms: TradingPlatform[] }).platforms || []);
+            }
           })
         );
       }
@@ -1484,6 +1495,7 @@ export function AdminDashboard() {
             <AdminPaymentsWalletsTab
               accounts={accounts}
               wallets={wallets}
+              platforms={platforms}
               networkSettings={effectiveNetworkSettings}
               canManageNetworks={canManageNetworks}
               onToggleNetwork={handleToggleNetwork}

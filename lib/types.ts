@@ -108,6 +108,36 @@ export interface NetworkStoreState {
   updatedAt: string;
 }
 
+export type TradingPlatformCategory = 'crypto' | 'forex' | 'other';
+export type PlatformDeliveryMode = 'wallet' | 'uid';
+
+export interface TradingPlatform {
+  id: string;
+  slug: string;
+  name: string;
+  name_ar: string;
+  category: TradingPlatformCategory;
+  subtitle_ar: string;
+  banner_tagline_ar: string;
+  brand_color: string;
+  logo_url: string | null;
+  default_delivery_mode: PlatformDeliveryMode;
+  supports_wallet: boolean;
+  supports_uid: boolean;
+  uid_label_ar: string;
+  uid_placeholder_ar: string;
+  is_active: boolean;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TradingPlatformStoreState {
+  version: number;
+  platforms: TradingPlatform[];
+  updatedAt: string;
+}
+
 export interface Order {
   id: string;
   order_number: string;

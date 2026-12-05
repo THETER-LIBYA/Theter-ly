@@ -59,6 +59,10 @@ import {
   type SupportChatMeta,
   type SupportChatTurn,
   type TrafficSourceKey,
+  type TradingPlatform,
+  type TradingPlatformCategory,
+  type TradingPlatformStoreState,
+  type PlatformDeliveryMode,
   type WalletBalanceRecord,
   type WalletControlSettings,
   type WalletOrderMeta,
@@ -67,6 +71,11 @@ import {
   type WalletTopupStatus,
   type WalletTransaction,
 } from './types';
+import {
+  createInitialTradingPlatformStore,
+  normalizeTradingPlatformStore,
+  slugifyPlatformName,
+} from './platforms';
 import {
   buildWelcomeGreetingText,
   parseSupportChatMeta,
@@ -156,6 +165,7 @@ interface LocalStore {
   site_analytics?: SiteAnalyticsStore;
   wallet_state?: WalletStore;
   network_state?: NetworkStoreState;
+  trading_platforms_state?: TradingPlatformStoreState;
   referral_state?: ReferralStore;
 }
 
@@ -189,25 +199,25 @@ const DEFAULT_PUBLIC_PAGES = {
   about: {
     slug: 'about',
     title_ar: 'من نحن',
-    subtitle_ar: 'ZarnixPay — بوابة شراء وبيع USDT في ليبيا',
+    subtitle_ar: 'ZarnixPay — بوابة شحن حسابات التداول في الأسواق العالمية من ليبيا',
     body_ar:
-      'ZarnixPay منصة مالية متخصصة في تسهيل عمليات شراء وبيع USDT بالدينار الليبي بشكل آمن ومنظم، عبر محفظة دينار داخلية للشحن والشراء الفوري، مع مراجعة يدوية دقيقة لكل معاملة وشفافية كاملة في التسعير المحدث لحظياً ووسائل الدفع المحلية المعتمدة.',
+      'ZarnixPay منصة مالية ليبية متخصصة في شحن حسابات التداول في منصات العملات الرقمية (Binance وBybit وMEXC وGate.io) ومنصات الفوركس العالمية (XM وExness وIC Markets وFBS) عبر USDT بالدينار الليبي، بالإضافة إلى سحب الأرباح مباشرة إلى حسابك المصرفي الليبي عبر محفظة آمنة ومراجعة يدوية دقيقة.',
     is_visible: true,
   },
   'how-it-works': {
     slug: 'how-it-works',
-    title_ar: 'آلية الشراء والبيع',
-    subtitle_ar: 'خطوات واضحة وسريعة لتنفيذ طلباتك بأمان',
+    title_ar: 'آلية شحن حسابات التداول والسحب',
+    subtitle_ar: '3 خطوات بسيطة لشحن حساب تداولك أو سحب أرباحك بأمان',
     body_ar:
-      'عند شراء USDT: اشحن محفظتك بالدينار الليبي أولاً عبر LYPay أو OnePay وارفع إيصال التحويل لتعزيز رصيدك من الإدارة، ثم نفّذ طلب شراء USDT من رصيد محفظتك مع إدخال عنوان محفظتك على الشبكة المختارة BNB Smart Chain (BEP20) الموصى بها لرسومها المنخفضة أو TRON (TRC20). عند بيع USDT: أرسل الكمية مباشرة إلى عنوان المنصة على الشبكة المختارة، وأدخل Hash المعاملة وبيانات حسابك المصرفي الليبي ليقوم المشرفون بمراجعة التحويل وتنفيذ الصرف يدوياً.',
+      'لشحن حساب التداول: اشحن محفظة ZarnixPay بالدينار الليبي عبر LYPay أو OnePay مرة واحدة، ثم اختر منصة التداول (كريبتو أو فوركس)، حدد طريقة الاستلام المناسبة لك — معرّف الحساب (UID) أو عنوان المحفظة (BEP20 / TRC20) — وأدخل مبلغ USDT لتأكيد الشحن فوراً. لسحب الأرباح (بيع USDT): حوّل USDT من منصتك إلى محفظة المنصة وأدخل Hash المعاملة وبيانات مصرفك الليبي لاستلام القيمة بالدينار.',
     is_visible: true,
   },
   faq: {
     slug: 'faq',
     title_ar: 'الأسئلة الشائعة',
-    subtitle_ar: 'إجابات وافية حول المحفظة والشراء والبيع وتوثيق الحساب',
+    subtitle_ar: 'إجابات وافية حول شحن منصات التداول والمحفظة وتوثيق الحساب',
     body_ar:
-      'تتم عمليات شحن المحفظة بالدينار الليبي عبر LYPay أو OnePay وتُضاف لرصيدك فور المراجعة لتشتري USDT في ثوانٍ بدون إعادة رفع الإيصالات في كل طلب. كما تتم عمليات بيع USDT مباشرة إلى حسابك المصرفي. وقت المراجعة المعتاد يتراوح بين 5 إلى 30 دقيقة خلال ساعات العمل.',
+      'تتم عمليات شحن محفظة ZarnixPay بالدينار عبر LYPay أو OnePay لتتمكن من شحن أي منصة كريبتو أو فوركس خلال دقائق بدون إعادة رفع الإيصالات في كل مرة. يمكنك اختيار الشحن عبر عنوان المحفظة (المناسب لمنصات الفوركس والكريبتو) أو عبر معرّف الحساب UID.',
     is_visible: true,
   },
   contact: {
@@ -215,7 +225,7 @@ const DEFAULT_PUBLIC_PAGES = {
     title_ar: 'اتصل بنا والدعم',
     subtitle_ar: 'فريق الدعم الفني والمراجعة في خدمتك على مدار الساعة',
     body_ar:
-      'يمكنك التواصل معنا لمتابعة الطلبات أو الاستفسار عن وسائل الدفع وتوثيق الحساب عبر قنوات الدعم الرسمية أو إرسال تذكرة دعم مباشرة من هذه الصفحة.',
+      'يمكنك التواصل معنا لمتابعة طلبات شحن حسابات التداول أو سحب الأرباح وتوثيق الحساب عبر الدردشة المباشرة للمسجلين أو قنوات الدعم الرسمية.',
     is_visible: true,
   },
   terms: {
@@ -223,7 +233,7 @@ const DEFAULT_PUBLIC_PAGES = {
     title_ar: 'الشروط والأحكام',
     subtitle_ar: 'الضوابط القانونية والتشغيلية وسياسة مكافحة غسل الأموال',
     body_ar:
-      'باستخدامك لمنصة ZarnixPay فإنك تقر بموافقتك الكاملة على ضوابط الامتثال ومكافحة غسل الأموال، وتتحمل المسؤولية القانونية الكاملة عن مصدر الأموال والغرض من استخدامها مع إخلاء مسؤولية المنصة التام عن أي تصرف غير مشروع، كما تخضع كافة التحويلات للرقابة والتدقيق.',
+      'باستخدامك لمنصة ZarnixPay فإنك تقر بموافقتك الكاملة على ضوابط الامتثال ومكافحة غسل الأموال، وتتحمل المسؤولية القانونية الكاملة عن مصدر الأموال وصحة بيانات حساب التداول أو المحفظة المستلمة، مع إخلاء مسؤولية المنصة التام عن أي تصرف غير مشروع.',
     is_visible: true,
   },
   privacy: {
@@ -237,9 +247,9 @@ const DEFAULT_PUBLIC_PAGES = {
   'risk-disclosure': {
     slug: 'risk-disclosure',
     title_ar: 'الإفصاحات والمخاطر',
-    subtitle_ar: 'إرشادات السلامة المالية وتنبيهات الشبكة والامتثال',
+    subtitle_ar: 'إرشادات السلامة المالية والتحقق من معرّفات الحسابات والشبكات',
     body_ar:
-      'التعامل في الأصول الرقمية يتطلب الحذر التام عند نسخ عناوين المحافظ واختيار الشبكة الصحيحة (BNB Smart Chain BEP20 أو TRON TRC20). التحويلات على البلوكشين غير قابلة للاسترجاع أو الإلغاء، والمنصة لا تقدم استشارات استثمارية بل توفر خدمة تنفيذ مباشر تخضع للمراجعة اليدوية.',
+      'شحن حسابات التداول والأصول الرقمية يتطلب الحذر التام عند نسخ معرّف الحساب (UID) أو عنوان المحفظة واختيار الشبكة الصحيحة (BNB Smart Chain BEP20 أو TRON TRC20). التحويلات على البلوكشين غير قابلة للاسترجاع، والمنصة تقدم خدمة تمويل وتنفيذ مباشر ولا تقدم استشارات استثمارية.',
     is_visible: true,
   },
   security: {
@@ -247,15 +257,15 @@ const DEFAULT_PUBLIC_PAGES = {
     title_ar: 'الأمان والموثوقية',
     subtitle_ar: 'معايير الحماية والتدقيق الصارم في ZarnixPay',
     body_ar:
-      'نطبق تحققاً مزدوجاً لرقم الهاتف عبر رمز التحقق الهاتفي، وتوثيق الهوية بالوثائق الرسمية، ومنع تكرار أرقام الحوالات ومعرّفات البلوكشين (TX Hash)، مع سجل تدقيق غير قابل للتعديل ومراجعة بشرية مزدوجة قبل اعتماد أي تحويل صادر.',
+      'نطبق تحققاً مزدوجاً لرقم الهاتف عبر رمز التحقق الهاتفي، وتوثيق الهوية بالوثائق الرسمية، ومنع تكرار أرقام الحوالات ومعرّفات البلوكشين (TX Hash)، مع سجل تدقيق غير قابل للتعديل ومراجعة بشرية مزدوجة قبل اعتماد أي شحن صادر.',
     is_visible: true,
   },
   rewards: {
     slug: 'rewards',
     title_ar: 'المكافآت والعروض',
-    subtitle_ar: 'مزايا الحسابات الموثقة وبرامج الولاء',
+    subtitle_ar: 'مزايا الحسابات الموثقة وبرنامج الإحالات والولاء',
     body_ar:
-      'يحصل العملاء ذوو الحسابات الموثقة والنشاط المنتظم على أولوية قصوى في سرعة المراجعة وهوامش سعرية تفضيلية وحدود تداول أعلى يتم الإعلان عنها عبر مركز الإشعارات الفورية.',
+      'يحصل العملاء ذوو الحسابات الموثقة والنشاط المنتظم على أولوية قصوى في سرعة الشحن وحدود تداول أعلى، بالإضافة إلى برنامج الإحالات الذي يمنحك مكافآت مستمرة بالدولار عن كل عملية شحن مؤهلة لأصدقائك.',
     is_visible: true,
   },
 };
@@ -271,41 +281,41 @@ function buildDefaultSeo(): SeoSetting[] {
   }> = [
     {
       slug: 'home',
-      title: 'ZarnixPay — شراء وبيع USDT بالدينار الليبي',
+      title: 'ZarnixPay — شحن حسابات التداول في الأسواق العالمية',
       description:
-        'منصة ZarnixPay لشراء وبيع USDT مباشرة عبر LYPay وOnePay وشبكتي BNB (BEP20) وTRON (TRC20) بأسعار محدثة وأمان وموثوقية عالية.',
-      keywords: 'ZarnixPay, zarnixpay.ly, شراء USDT ليبيا, بيع USDT ليبيا, LYPay, OnePay, BEP20, TRC20',
+        'منصة ZarnixPay لشحن حسابات التداول في منصات العملات الرقمية والفوركس العالمية (Binance, Bybit, XM, Exness) بأسعار محدثة من prices.ly وأمان وموثوقية عالية.',
+      keywords: 'ZarnixPay, zarnixpay.ly, شحن حسابات التداول ليبيا, Binance, Bybit, XM, Exness, USDT ليبيا, LYPay, OnePay',
       schema_type: 'WebSite',
     },
     {
       slug: 'about',
       title: 'من نحن — ZarnixPay',
       description:
-        'تعرف على منصة ZarnixPay وآلية العمل المباشر لشراء وبيع USDT في ليبيا بأمان وشفافية.',
-      keywords: 'من نحن, ZarnixPay, تداول USDT ليبيا',
+        'تعرف على منصة ZarnixPay وآلية شحن حسابات التداول العالمية وسحب الأرباح بالدينار الليبي بأمان وشفافية.',
+      keywords: 'من نحن, ZarnixPay, شحن حسابات التداول ليبيا',
       schema_type: 'Organization',
     },
     {
       slug: 'how-it-works',
-      title: 'آلية الشراء والبيع — ZarnixPay',
+      title: 'آلية شحن حسابات التداول — ZarnixPay',
       description:
-        'دليل عملي لخطوات شراء وبيع USDT عبر LYPay وOnePay وشبكتي BNB Smart Chain (BEP20) وTRON (TRC20) مع المراجعة اليدوية.',
-      keywords: 'كيف تشتري USDT في ليبيا, بيع USDT دينار ليبي, شبكة BEP20, شبكة TRON TRC20',
+        'دليل عملي لخطوات شحن حسابك في Binance وBybit وXM وExness عبر المحفظة أو UID وسحب أرباحك بالدينار الليبي.',
+      keywords: 'شحن حسابات التداول, Binance UID, Exness USDT, BEP20, TRC20',
       schema_type: 'WebPage',
     },
     {
       slug: 'faq',
       title: 'الأسئلة الشائعة — ZarnixPay',
       description:
-        'أكثر الأسئلة شيوعاً حول أسعار الصرف، أوقات المراجعة، وسائل الدفع LYPay وOnePay، وتوثيق الحساب.',
+        'أكثر الأسئلة شيوعاً حول شحن منصات التداول، أسعار الصرف، وسائل الدفع LYPay وOnePay، وتوثيق الحساب.',
       keywords: 'أسئلة شائعة ZarnixPay, دعم ZarnixPay',
       schema_type: 'FAQPage',
     },
     {
       slug: 'contact',
       title: 'اتصل بنا والدعم الفني — ZarnixPay',
-      description: 'تواصل مع فريق الدعم الفني في ZarnixPay لمتابعة طلبات الشراء والبيع.',
-      keywords: 'اتصل بنا ZarnixPay, الدعم الفني USDT ليبيا',
+      description: 'تواصل مع فريق الدعم الفني في ZarnixPay لمتابعة طلبات شحن حسابات التداول والسحب.',
+      keywords: 'اتصل بنا ZarnixPay, الدعم الفني ZarnixPay',
       schema_type: 'WebPage',
     },
     {
@@ -657,16 +667,16 @@ function createInitialStore(): LocalStore {
       logo_url: '/images/brand-icon.png',
       app_name_ar: 'ZarnixPay',
       app_name_en: 'ZarnixPay',
-      tagline_ar: 'آمن .. سريع .. بكل ثقة',
+      tagline_ar: 'شحن حسابات التداول في الأسواق العالمية',
       icon_192_url: '/pwa-192x192.png',
       icon_512_url: '/pwa-512x512.png',
       icon_maskable_url: '/pwa-maskable-512x512.png',
       apple_touch_icon_url: '/apple-touch-icon.png',
-      promo_banner_title: 'ZarnixPay ..',
-      promo_banner_subtitle: 'اختيارك الأفضل',
+      promo_banner_title: 'اشحن حساب تداولك',
+      promo_banner_subtitle: 'وابدأ فرصتك في الأسواق العالمية',
       promo_banner_image_url: '/images/promo-banner.jpg',
-      primary_color: '#10F5A6',
-      accent_color: '#0D8BFF',
+      primary_color: '#F5B731',
+      accent_color: '#10F5A6',
       support_phone: '+218 91 000 0000',
       support_whatsapp: 'https://wa.me/218910000000',
       support_email: 'support@zarnixpay.ly',
@@ -689,6 +699,7 @@ function createInitialStore(): LocalStore {
     site_analytics: createInitialSiteAnalyticsStore(),
     wallet_state: createInitialWalletStore(),
     network_state: createInitialNetworkStore(),
+    trading_platforms_state: createInitialTradingPlatformStore(),
     referral_state: createInitialReferralStore(),
   };
 }
@@ -4979,6 +4990,213 @@ export const db = {
         updated_at: now,
       };
       return store.settings;
+    });
+  },
+
+  // --- Supported Trading Platforms Store (Zero Migration — Supabase JSON + Local Store) ---
+  async getTradingPlatformStore(): Promise<TradingPlatformStoreState> {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const pages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      return normalizeTradingPlatformStore(
+        pages.__trading_platforms_state as Partial<TradingPlatformStoreState> | undefined
+      );
+    }
+    return normalizeTradingPlatformStore(readLocalStore().trading_platforms_state);
+  },
+
+  async saveTradingPlatformStore(store: TradingPlatformStoreState): Promise<void> {
+    const snapshot: TradingPlatformStoreState = {
+      ...store,
+      updatedAt: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      await this.getSiteContent();
+      const sb = getSupabaseAdmin()!;
+      const { data } = await sb
+        .from('site_content')
+        .select('public_pages_json')
+        .eq('id', 'default')
+        .maybeSingle();
+      const existingPages = (data?.public_pages_json || {}) as Record<string, unknown>;
+      const mergedPages = {
+        ...DEFAULT_PUBLIC_PAGES,
+        ...existingPages,
+        __trading_platforms_state: snapshot,
+      };
+      const { error } = await sb
+        .from('site_content')
+        .update({ public_pages_json: mergedPages, updated_at: snapshot.updatedAt })
+        .eq('id', 'default');
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const local = readLocalStore();
+    local.trading_platforms_state = snapshot;
+    writeLocalStore(local);
+  },
+
+  async mutateTradingPlatformStore<T>(
+    fn: (store: TradingPlatformStoreState) => Promise<T> | T
+  ): Promise<T> {
+    const g = globalThis as unknown as { __zarnixPlatformsMutex?: Promise<unknown> };
+    const prev = g.__zarnixPlatformsMutex || Promise.resolve();
+    let result!: T;
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const store = await this.getTradingPlatformStore();
+        result = await fn(store);
+        await this.saveTradingPlatformStore(store);
+      });
+    g.__zarnixPlatformsMutex = run;
+    await run;
+    return result;
+  },
+
+  async listTradingPlatforms(activeOnly = false): Promise<TradingPlatform[]> {
+    const store = await this.getTradingPlatformStore();
+    const list = [...store.platforms].sort((a, b) => a.display_order - b.display_order);
+    return activeOnly ? list.filter((p) => p.is_active) : list;
+  },
+
+  async getTradingPlatformBySlugOrId(slugOrId: string): Promise<TradingPlatform | null> {
+    const clean = slugOrId.trim().toLowerCase();
+    if (!clean) return null;
+    const list = await this.listTradingPlatforms(false);
+    return (
+      list.find((p) => p.id.toLowerCase() === clean || p.slug.toLowerCase() === clean) || null
+    );
+  },
+
+  async saveTradingPlatform(input: {
+    id?: string;
+    name?: string;
+    name_ar?: string;
+    slug?: string;
+    category?: TradingPlatformCategory;
+    subtitle_ar?: string;
+    banner_tagline_ar?: string;
+    brand_color?: string;
+    logo_url?: string | null;
+    default_delivery_mode?: PlatformDeliveryMode;
+    supports_wallet?: boolean;
+    supports_uid?: boolean;
+    uid_label_ar?: string;
+    uid_placeholder_ar?: string;
+    is_active?: boolean;
+    display_order?: number;
+  }): Promise<TradingPlatform> {
+    return this.mutateTradingPlatformStore((store) => {
+      const now = new Date().toISOString();
+      const existingIdx = input.id ? store.platforms.findIndex((p) => p.id === input.id) : -1;
+
+      if (existingIdx !== -1) {
+        const current = store.platforms[existingIdx];
+        const cleanName = (input.name ?? current.name).trim() || current.name;
+        const supportsWallet =
+          input.supports_wallet !== undefined ? Boolean(input.supports_wallet) : current.supports_wallet;
+        const supportsUid =
+          input.supports_uid !== undefined ? Boolean(input.supports_uid) : current.supports_uid;
+        const finalSupportsWallet = supportsWallet || !supportsUid;
+        const requestedDefaultMode = input.default_delivery_mode ?? current.default_delivery_mode;
+        const defaultMode: PlatformDeliveryMode =
+          requestedDefaultMode === 'uid' && supportsUid
+            ? 'uid'
+            : finalSupportsWallet
+              ? 'wallet'
+              : 'uid';
+        const nextSlug = input.slug ? slugifyPlatformName(input.slug) : current.slug;
+        const updated: TradingPlatform = {
+          ...current,
+          name: cleanName,
+          name_ar: (input.name_ar ?? current.name_ar).trim() || cleanName,
+          slug: nextSlug,
+          category: input.category ?? current.category,
+          subtitle_ar: (input.subtitle_ar ?? current.subtitle_ar).trim(),
+          banner_tagline_ar: (input.banner_tagline_ar ?? current.banner_tagline_ar).trim(),
+          brand_color: (input.brand_color ?? current.brand_color).trim() || '#F5B731',
+          logo_url: input.logo_url !== undefined ? input.logo_url : current.logo_url,
+          default_delivery_mode: defaultMode,
+          supports_wallet: finalSupportsWallet,
+          supports_uid: supportsUid,
+          uid_label_ar: (input.uid_label_ar ?? current.uid_label_ar).trim(),
+          uid_placeholder_ar: (input.uid_placeholder_ar ?? current.uid_placeholder_ar).trim(),
+          is_active: input.is_active !== undefined ? Boolean(input.is_active) : current.is_active,
+          display_order:
+            input.display_order !== undefined
+              ? Number(input.display_order)
+              : current.display_order,
+          updated_at: now,
+        };
+        store.platforms[existingIdx] = updated;
+        store.platforms.sort((a, b) => a.display_order - b.display_order);
+        return updated;
+      }
+
+      const cleanName = (input.name || '').trim();
+      if (!cleanName) {
+        throw new Error('اسم المنصة مطلوب');
+      }
+      const supportsWallet = input.supports_wallet ?? true;
+      const supportsUid = input.supports_uid ?? true;
+      const finalSupportsWallet = supportsWallet || !supportsUid;
+      const defaultMode: PlatformDeliveryMode =
+        input.default_delivery_mode === 'uid' && supportsUid
+          ? 'uid'
+          : finalSupportsWallet
+            ? 'wallet'
+            : 'uid';
+
+      const baseSlug = slugifyPlatformName(input.slug || cleanName);
+      let uniqueSlug = baseSlug;
+      let suffix = 2;
+      while (store.platforms.some((p) => p.slug === uniqueSlug)) {
+        uniqueSlug = `${baseSlug}-${suffix++}`;
+      }
+      const nextOrder =
+        input.display_order !== undefined
+          ? Number(input.display_order)
+          : Math.max(0, ...store.platforms.map((p) => p.display_order)) + 1;
+
+      const created: TradingPlatform = {
+        id: `plat-${crypto.randomUUID().slice(0, 8)}`,
+        slug: uniqueSlug,
+        name: cleanName,
+        name_ar: (input.name_ar || `منصة ${cleanName}`).trim(),
+        category: input.category || 'crypto',
+        subtitle_ar: (input.subtitle_ar || 'منصة تداول عالمية مدعومة').trim(),
+        banner_tagline_ar: (
+          input.banner_tagline_ar || `اشحن حسابك في ${cleanName} بسرعة وأمان`
+        ).trim(),
+        brand_color: (input.brand_color || '#F5B731').trim(),
+        logo_url: input.logo_url || null,
+        default_delivery_mode: defaultMode,
+        supports_wallet: finalSupportsWallet,
+        supports_uid: supportsUid,
+        uid_label_ar: (input.uid_label_ar || `معرّف الحساب (${cleanName} UID)`).trim(),
+        uid_placeholder_ar: (input.uid_placeholder_ar || `أدخل رقم حسابك في ${cleanName}`).trim(),
+        is_active: input.is_active !== undefined ? Boolean(input.is_active) : true,
+        display_order: nextOrder,
+        created_at: now,
+        updated_at: now,
+      };
+      store.platforms.push(created);
+      store.platforms.sort((a, b) => a.display_order - b.display_order);
+      return created;
+    });
+  },
+
+  async deleteTradingPlatform(id: string): Promise<boolean> {
+    return this.mutateTradingPlatformStore((store) => {
+      const before = store.platforms.length;
+      store.platforms = store.platforms.filter((p) => p.id !== id);
+      return store.platforms.length < before;
     });
   },
 
